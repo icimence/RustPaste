@@ -23,6 +23,7 @@ export const isStack = Boolean(window.RUSTPASTE_STACK);
 export const bridge = {
   listen,
   ready: () => invoke<void>("ready"),
+  present: (ticket: number, fraction: number) => invoke<boolean>("present", { ticket, fraction }),
   failure: () => invoke<void>("startup_error"),
   snapshot: () => invoke<Snapshot>("snapshot"),
   browse: (q: Query) => invoke<Page>("browse", { q }),

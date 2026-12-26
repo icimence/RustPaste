@@ -62,6 +62,7 @@ fn run() -> anyhow::Result<()> {
             commands::startup_error,
             commands::ready,
             commands::frame,
+            commands::present,
             commands::preferences,
             commands::pause,
             commands::recognize,

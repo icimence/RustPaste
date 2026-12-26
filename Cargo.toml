@@ -1,6 +1,6 @@
 [package]
 name = "rustpaste"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -29,7 +29,6 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-updater = { version = "2.11", default-features = false, features = ["rustls-tls", "system-proxy"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-window-vibrancy = "0.6"
 webview2-com = "0.38"
 zeroize = "1"
 windows_api = { package = "windows", version = "0.61", features = [
@@ -42,10 +41,12 @@ windows-future = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_WindowsProgramming",
     "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Power",
@@ -60,7 +61,7 @@ windows-sys = { version = "0.61", features = [
 tempfile = "3"
 
 [dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Dwm", "Win32_System_StationsAndDesktops", "Win32_UI_Controls"] }
+windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops", "Win32_UI_Controls"] }
 
 [features]
 default = ["custom-protocol"]
@@ -69,6 +70,10 @@ ui-verification = []
 
 [[example]]
 name = "verify_ui"
+required-features = ["ui-verification"]
+
+[[example]]
+name = "observe_motion"
 required-features = ["ui-verification"]
 
 [profile.dev]

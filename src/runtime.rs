@@ -209,10 +209,15 @@ pub fn show_panel(app: &AppHandle, target: Option<Target>) -> Result<()> {
             if runtime.session().closed_at.is_some() {
                 return Ok(());
             }
-            runtime.frames.lock().unwrap().place(&panel, target, size)?;
+            let ticket = runtime
+                .frames
+                .lock()
+                .unwrap()
+                .prepare(&panel, target, size)?;
             panel.show()?;
             panel.set_focus()?;
-            panel.emit_to("main", "opened", ())?;
+            runtime.frames.lock().unwrap().before_paint(&panel)?;
+            panel.emit_to("main", "opened", ticket)?;
             Ok(())
         };
         if let Err(error) = reveal() {

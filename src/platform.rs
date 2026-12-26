@@ -77,8 +77,19 @@ pub fn apply_region(hwnd: isize, scale: f64, rects: &[Rect]) -> Result<()> {
     }
     Ok(())
 }
+pub fn empty_region(hwnd: isize) -> Result<()> {
+    unsafe {
+        let r = CreateRectRgn(0, 0, 0, 0);
+        ensure!(!r.is_null(), "无法初始化窗口裁剪");
+        if SetWindowRgn(hwnd as HWND, r, 0) == 0 {
+            DeleteObject(r);
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
 pub fn glass(window: &WebviewWindow) -> bool {
-    window_vibrancy::apply_acrylic(window, Some((215, 215, 219, 40))).is_ok()
+    crate::glass::set(window, true)
 }
 pub fn privacy(window: &WebviewWindow, allow_capture: bool) -> Result<()> {
     let affinity = if allow_capture {

@@ -27,7 +27,7 @@ import { Card } from "@/components/motion/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { cn } from "@/lib/utils";
-import { SPRING_PRESS, EASE_OUT } from "@/lib/ease";
+import { SPRING_PRESS } from "@/lib/ease";
 import { app, run, useModel } from "./controller";
 import { cue } from "./audio";
 import { BoardMark, Button, IconButton, Field, TagIcon } from "./Kit";
@@ -130,7 +130,17 @@ function SearchBar() {
             value={text}
             placeholder={t("搜索", "Search")}
             aria-label={t("搜索历史和收藏板", "Search history and pinboards")}
-            onChange={(value) => app.search(value)}
+            onChange={(value) => {
+              // A Windows input service may send a literal space without a
+              // keyboard scan code. Keep real spaces while searching or composing.
+              if (!ime && !search && value === " ") {
+                const { ids, sel, dialog } = app.get();
+                if (dialog?.kind === "quick") app.close();
+                else if (!dialog && ids[sel.index]) app.show({ kind: "quick", id: ids[sel.index] });
+                return;
+              }
+              app.search(value);
+            }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onCompositionStart={() => {
@@ -412,7 +422,6 @@ function Empty() {
 }
 export function Panel() {
   const { data, visible, ids, dialog } = useModel();
-  const reduced = useReducedMotion();
   const [viewport, setViewport] = useState([innerWidth, innerHeight]);
   const [sizing, resize] = useState<number | null>(null);
   const drag = useRef<{ y: number; h: number } | null>(null);
@@ -426,64 +435,59 @@ export function Panel() {
   const { side, step, gap, inset, toolbar, height } = metrics;
   return (
     <>
-      <AnimatePresence>
-        {visible && dialog?.kind !== "settings" && dialog?.kind !== "transfer" && (
-          <motion.main
-            id="deck"
-            aria-label="RustPaste"
-            key="deck"
-            initial={reduced ? false : { opacity: 0, y: height * 0.72, scale: 0.992 }}
-            animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.245, ease: EASE_OUT } }}
-            exit={{ opacity: 0, y: height * 0.48, transition: { duration: reduced ? 0 : 0.12 } }}
-            className={cn("glass-base", sizing !== null && "resizing", metrics.compact && "compact")}
-            style={
-              {
-                height,
-                left: inset,
-                right: inset,
-                bottom: inset,
-                "--side": side + "px",
-                "--step": step + "px",
-                "--gap": gap + "px",
-                "--bar": toolbar + "px",
-                "--ring": clamp(side * 0.0165, 3, 5) + "px",
-                "--clip-radius": clamp(side * 0.0625, 12, 24) + "px",
-              } as CSSProperties
-            }
-          >
-            <div
-              role="separator"
-              aria-label={app.t("拖动改变面板高度，双击复原", "Drag to resize. Double-click to reset.")}
-              aria-orientation="horizontal"
-              id="grip"
-              onPointerDown={(e) => {
-                if (e.button === 0) {
-                  drag.current = { y: e.screenY, h: side };
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                }
-              }}
-              onPointerMove={(e) => {
-                if (drag.current) {
-                  const { y, h } = drag.current;
-                  resize(clamp(Math.round(h + (y - e.screenY) * 0.82), 100, 520));
-                }
-              }}
-              onLostPointerCapture={() => {
-                drag.current = null;
-                if (sizing !== null) run(app.configure({ size: side }).finally(() => resize(null)));
-              }}
-              onDoubleClick={() => {
-                cue("snap");
-                resize(null);
-                run(app.configure({ size: 0 }));
-              }}
-            />
-            <Toolbar />
-            <Rail layout={metrics} />
-            {!ids.length && <Empty />}
-          </motion.main>
-        )}
-      </AnimatePresence>
+      {visible && dialog?.kind !== "settings" && dialog?.kind !== "transfer" && (
+        <main
+          id="deck"
+          aria-label="RustPaste"
+          key="deck"
+          className={cn("glass-base", sizing !== null && "resizing", metrics.compact && "compact")}
+          style={
+            {
+              height,
+              left: inset,
+              right: inset,
+              bottom: inset,
+              "--side": side + "px",
+              "--step": step + "px",
+              "--gap": gap + "px",
+              "--bar": toolbar + "px",
+              "--ring": clamp(side * 0.0165, 3, 5) + "px",
+              "--clip-radius": clamp(side * 0.0625, 12, 24) + "px",
+            } as CSSProperties
+          }
+        >
+          <div
+            role="separator"
+            aria-label={app.t("拖动改变面板高度，双击复原", "Drag to resize. Double-click to reset.")}
+            aria-orientation="horizontal"
+            id="grip"
+            onPointerDown={(e) => {
+              if (e.button === 0) {
+                drag.current = { y: e.screenY, h: side };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }
+            }}
+            onPointerMove={(e) => {
+              if (drag.current) {
+                const { y, h } = drag.current;
+                resize(clamp(Math.round(h + (y - e.screenY) * 0.82), 100, 520));
+              }
+            }}
+            onLostPointerCapture={() => {
+              drag.current = null;
+              if (sizing !== null) run(app.configure({ size: side }).finally(() => resize(null)));
+            }}
+            onDoubleClick={() => {
+              cue("snap");
+              resize(null);
+              run(app.configure({ size: 0 }));
+            }}
+          />
+          <Toolbar />
+          <Rail layout={metrics} />
+          {!ids.length && <Empty />}
+        </main>
+      )}
       <ContextPopup />
     </>
   );

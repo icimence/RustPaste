@@ -125,3 +125,46 @@ export function trackFrames() {
   void bridge.listen("opened", reset);
   schedule();
 }
+
+// Animate the native surface as a whole. No competing transform/opacity on
+// the DOM dock: the glass, hit mask, toolbar and cards share one frame.
+function nextPaint() {
+  return new Promise<number>((resolve) => {
+    const fallback = window.setTimeout(() => {
+      cancelAnimationFrame(raf);
+      resolve(performance.now());
+    }, 85);
+    const raf = requestAnimationFrame((time) => {
+      clearTimeout(fallback);
+      resolve(time);
+    });
+  });
+}
+export async function slidePanel(ticket: number, opening: boolean, current: () => boolean) {
+  if (opening) {
+    // A WebView can resume one frame behind its native owner after hiding.
+    await nextPaint();
+    await nextPaint();
+  }
+  if (!current()) return;
+  const animate =
+    !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+    !!document.querySelector("#deck") &&
+    !document.querySelector('[role="dialog"]');
+  if (!animate) {
+    if (opening) await bridge.present(ticket, 1);
+    return;
+  }
+  const started = performance.now(),
+    duration = opening ? 212 : 106;
+  let elapsed = 0;
+  while (current()) {
+    const t = Math.min(1, Math.max(0, elapsed / duration));
+    const fraction = opening ? 1 - Math.pow(1 - t, 3) : 1 - t * t;
+    // At most one Win32 movement in flight. A slow compositor skips ahead
+    // to the current position instead of replaying a queue of old frames.
+    if (!(await bridge.present(ticket, fraction)) || t >= 1) break;
+    const time = await nextPaint();
+    elapsed = Math.max(time - started, elapsed + 1);
+  }
+}

@@ -65,7 +65,37 @@ struct Crop {
     bounds: Bounds,
     shapes: Vec<(Bounds, i32)>,
 }
+impl Crop {
+    fn single(&self) -> bool {
+        self.shapes.iter().any(|(shape, _)| *shape == self.bounds)
+    }
+    fn region(&self, hwnd: isize) -> Result<()> {
+        let shapes: Vec<_> = self
+            .shapes
+            .iter()
+            .map(|&(shape, radius)| {
+                let r = shape.local(self.bounds);
+                Rect {
+                    x: r.left as f64,
+                    y: r.top as f64,
+                    width: r.width() as f64,
+                    height: r.height() as f64,
+                    radius: radius as f64,
+                }
+            })
+            .collect();
+        platform::apply_region(hwnd, 1., &shapes)
+    }
+}
 impl Work {
+    fn viewport(self, window: &WebviewWindow, bounds: Bounds) -> Result<()> {
+        let view: &Webview = window.as_ref();
+        view.set_bounds(tauri::Rect {
+            position: PhysicalPosition::new(-bounds.left, -bounds.top).into(),
+            size: PhysicalSize::new(self.width as u32, self.height as u32).into(),
+        })?;
+        Ok(())
+    }
     fn monitor(window: &WebviewWindow, target: Option<Target>) -> Result<Self> {
         let cursor = window.cursor_position()?;
         let (x, y) = target
@@ -149,14 +179,91 @@ pub struct Layout {
     work: Option<Work>,
     crop: Option<Crop>,
     glass: bool,
+    serial: u32,
+    pending: bool,
+    offset: i32,
 }
 impl Layout {
+    /// A visible HWND is needed for reliable WebView2 frame callbacks. Keep
+    /// its region empty and its material off until the first committed frame.
+    pub fn prepare(
+        &mut self,
+        window: &WebviewWindow,
+        target: Option<Target>,
+        size: u32,
+    ) -> Result<u32> {
+        crate::glass::opacity(window, 0)?;
+        platform::empty_region(window.hwnd()?.0 as isize)?;
+        if self.glass {
+            crate::glass::set(window, false);
+            self.glass = false;
+        }
+        self.serial = self.serial.wrapping_add(1).max(1);
+        self.pending = true;
+        self.place(window, target, size)?;
+        Ok(self.serial)
+    }
+    pub fn before_paint(&self, window: &WebviewWindow) -> Result<()> {
+        if let (Some(work), Some(crop)) = (self.work, &self.crop) {
+            work.viewport(window, crop.bounds)?;
+        }
+        Ok(())
+    }
+    // No WM_SIZE, independent CSS transforms or repeated material changes here.
+    // The whole composed HWND fades and travels within the bottom inset.
+    pub fn present(&mut self, window: &WebviewWindow, ticket: u32, fraction: f64) -> Result<bool> {
+        if ticket == 0 || ticket != self.serial || !fraction.is_finite() {
+            return Ok(false);
+        }
+        let (Some(work), Some(crop)) = (self.work, &self.crop) else {
+            return Ok(false);
+        };
+        let b = crop.bounds;
+        let dock = crop.single()
+            && b.width() > work.width * 4 / 5
+            && b.bottom >= work.height - (work.scale * 12.) as i32;
+        let fraction = if dock { fraction.clamp(0., 1.) } else { 1. };
+        let lift = (work.height - b.bottom).clamp(0, (work.scale * 10.).round() as i32);
+        let offset = ((1. - fraction) * lift as f64).round() as i32;
+        let hwnd = window.hwnd()?.0 as HWND;
+        if offset != self.offset {
+            let ok = unsafe {
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    work.left + b.left,
+                    work.top + b.top + offset,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                )
+            };
+            if ok == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        if self.pending {
+            crop.region(hwnd as isize)?;
+        }
+        crate::glass::opacity(window, (fraction * 255.).round() as u8)?;
+        // A composition effect may be visible even when the client is still
+        // at zero alpha. Attach it only after the first content-bearing frame.
+        if fraction >= 0.35 && crop.single() && !self.glass {
+            self.glass = platform::glass(window);
+        }
+        self.offset = offset;
+        self.pending = false;
+        Ok(dock)
+    }
     pub fn place(
         &mut self,
         window: &WebviewWindow,
         target: Option<Target>,
         size: u32,
     ) -> Result<bool> {
+        if self.work.is_none() {
+            crate::glass::borderless(window)?;
+        }
         let work = Work::monitor(window, target)?;
         ensure!(
             work.width > 0 && work.height > 0 && (0.5..=10.).contains(&work.scale),
@@ -164,8 +271,10 @@ impl Layout {
         );
         // Even before first paint and immediately after a hotkey, only the
         // bottom dock may be visible. Never show an unshaped desktop window.
+        if self.work != Some(work) || self.offset != 0 {
+            self.crop = None;
+        }
         self.work = Some(work);
-        self.crop = None;
         self.fit(window, &[work.deck(size)], None)?;
         Ok(self.glass)
     }
@@ -183,6 +292,9 @@ impl Layout {
             if (v.width * work.scale - work.width as f64).abs() > work.scale + 1.
                 || (v.height * work.scale - work.height as f64).abs() > work.scale + 1.
             {
+                if let Some(crop) = self.crop.as_ref() {
+                    work.viewport(window, crop.bounds)?;
+                }
                 return Ok(false);
             }
         }
@@ -192,14 +304,15 @@ impl Layout {
         }
         let hwnd = window.hwnd()?.0 as HWND;
         let bounds = crop.bounds;
-        let single = crop.shapes.iter().any(|(shape, _)| *shape == bounds);
+        let single = crop.single() && !self.pending;
         // DWM backdrop materials can cover the entire outer rectangle even
         // with SetWindowRgn. Turn the material off BEFORE enlarging for portals.
         if self.glass && !single {
-            window_vibrancy::clear_acrylic(window)?;
+            crate::glass::set(window, false);
             self.glass = false;
         }
-        let moved = self.crop.as_ref().is_none_or(|prev| prev.bounds != bounds);
+        let moved = self.offset != 0 || self.crop.as_ref().is_none_or(|prev| prev.bounds != bounds);
+        self.offset = 0;
         if moved {
             let ok = unsafe {
                 SetWindowPos(
@@ -209,7 +322,7 @@ impl Layout {
                     work.top + bounds.top,
                     bounds.width(),
                     bounds.height(),
-                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
+                    SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
                 )
             };
             if ok == 0 {
@@ -219,29 +332,15 @@ impl Layout {
         if single && !self.glass {
             self.glass = platform::glass(window);
         }
-        let shapes: Vec<_> = crop
-            .shapes
-            .iter()
-            .map(|&(shape, radius)| {
-                let r = shape.local(bounds);
-                Rect {
-                    x: r.left as f64,
-                    y: r.top as f64,
-                    width: r.width() as f64,
-                    height: r.height() as f64,
-                    radius: radius as f64,
-                }
-            })
-            .collect();
-        platform::apply_region(hwnd as isize, 1., &shapes)?;
+        if self.pending {
+            platform::empty_region(hwnd as isize)?;
+        } else {
+            crop.region(hwnd as isize)?;
+        }
         if moved {
             // WM_SIZE first resizes Wry's child to the parent. Set the fixed
             // viewport after the synchronous Win32 resize, on the UI thread.
-            let view: &Webview = window.as_ref();
-            view.set_bounds(tauri::Rect {
-                position: PhysicalPosition::new(-bounds.left, -bounds.top).into(),
-                size: PhysicalSize::new(work.width as u32, work.height as u32).into(),
-            })?;
+            work.viewport(window, bounds)?;
         }
         self.crop = Some(crop);
         Ok(true)
@@ -315,7 +414,7 @@ mod tests {
         let layout = Layout {
             work: Some(w),
             crop: Some(crop),
-            glass: false,
+            ..Default::default()
         };
         let good = Rect {
             x: 30.,

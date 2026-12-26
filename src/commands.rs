@@ -197,6 +197,24 @@ pub fn ready(app: AppHandle, runtime: State<Runtime>) -> Reply<()> {
     runtime::show_panel(&app, None).map_err(message)
 }
 #[tauri::command]
+pub fn present(
+    runtime: State<Runtime>,
+    window: WebviewWindow,
+    ticket: u32,
+    fraction: f64,
+) -> Reply<bool> {
+    if window.label() != "main" || runtime.session().closed_at.is_some() {
+        return Ok(false);
+    }
+    let result = runtime
+        .frames
+        .lock()
+        .unwrap()
+        .present(&window, ticket, fraction)
+        .map_err(message)?;
+    Ok(result)
+}
+#[tauri::command]
 pub fn frame(
     runtime: State<Runtime>,
     window: WebviewWindow,

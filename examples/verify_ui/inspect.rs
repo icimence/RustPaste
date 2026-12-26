@@ -58,7 +58,7 @@ pub fn test_cycle(window: WebviewWindow, show: bool) -> std::result::Result<(), 
         );
         window.set_focusable(false)?;
         let state = window.state::<rustpaste::runtime::Runtime>();
-        state.frames.lock().unwrap().place(&window, None, 0)?;
+        let ticket = state.frames.lock().unwrap().prepare(&window, None, 0)?;
         ensure!(
             unsafe {
                 SetWindowPos(
@@ -73,7 +73,51 @@ pub fn test_cycle(window: WebviewWindow, show: bool) -> std::result::Result<(), 
             } != 0,
             "test show failed"
         );
-        window.emit_to("main", "opened", ())?;
+        let empty = unsafe {
+            let r = CreateRectRgn(0, 0, 0, 0);
+            let kind = GetWindowRgn(hwnd, r);
+            DeleteObject(r);
+            kind == NULLREGION
+        };
+        ensure!(empty, "premature native backing before first paint");
+        // Verify native geometry while the test surface remains cloaked.
+        let mut full = WinRect::default();
+        ensure!(
+            unsafe { GetWindowRect(hwnd, &mut full) } != 0,
+            "missing initial rectangle"
+        );
+        for fraction in [0.0, 0.2, 0.55, 0.85, 1.0] {
+            state
+                .frames
+                .lock()
+                .unwrap()
+                .present(&window, ticket, fraction)?;
+            let mut pos = WinRect::default();
+            ensure!(
+                unsafe { GetWindowRect(hwnd, &mut pos) } != 0,
+                "missing motion rectangle"
+            );
+            ensure!(
+                pos.bottom - pos.top == full.bottom - full.top
+                    && pos.left == full.left
+                    && pos.right == full.right
+                    && pos.bottom
+                        <= window.current_monitor()?.unwrap().work_area().position.y
+                            + window.current_monitor()?.unwrap().work_area().size.height as i32,
+                "native size changed or crossed the taskbar during motion"
+            );
+            ensure!(
+                unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32 & WS_CAPTION == 0,
+                "native title bar returned"
+            );
+        }
+        let new_ticket = state.frames.lock().unwrap().prepare(&window, None, 0)?;
+        ensure!(
+            !state.frames.lock().unwrap().present(&window, ticket, 0.6)?,
+            "accepted a stale frame"
+        );
+        state.frames.lock().unwrap().before_paint(&window)?;
+        window.emit_to("main", "opened", new_ticket)?;
         Ok(())
     };
     action().map_err(|e| e.to_string())
@@ -101,6 +145,7 @@ fn inspect(window: &WebviewWindow) -> Result<Value> {
         "workHeight":work.size.height as f64/scale,"workWidth":work.size.width as f64/scale,
         "gap":gap,"region":role,"scale":scale,
         "mainVisible":window.is_visible()?,
+        "caption":unsafe{GetWindowLongW(hwnd,GWL_STYLE)} as u32 & WS_CAPTION !=0,
         "material":dwm_number(hwnd,DWMWA_SYSTEMBACKDROP_TYPE),
         "cloaked":dwm_number(hwnd,DWMWA_CLOAKED),
         "guest":false,

@@ -9,6 +9,7 @@ pub mod source;
 
 pub mod windows;
 
+mod glass;
 pub mod panel;
 pub mod platform;
 

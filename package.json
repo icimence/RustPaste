@@ -1,6 +1,6 @@
 {
   "name": "rustpaste",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "RustPaste desktop clipboard for Windows",
   "private": true,
   "type": "module",

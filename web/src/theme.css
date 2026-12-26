@@ -45,7 +45,7 @@
   --soft: #191e310d;
   --hover: #181c2c14;
   --active: #1d1f2b19;
-  --pane: rgb(249 249 250 / 0.97);
+  --pane: rgb(249 249 250 / 0.79);
   --float: rgb(251 251 252 / 0.96);
   --menu: rgb(253 253 254 / 0.97);
   --edge: rgb(255 255 255 / 0.87);
@@ -66,7 +66,7 @@
   --soft: #ffffff0e;
   --hover: #ffffff1b;
   --active: #ffffff30;
-  --pane: rgb(30 31 35 / 0.96);
+  --pane: rgb(30 31 35 / 0.81);
   --float: rgb(35 36 40 / 0.98);
   --menu: rgb(45 45 49 / 0.97);
   --edge: #ffffff3a;
@@ -74,12 +74,12 @@
   --mini-shadow: 0 0 0 1px #ffffff17, 0 1px 3px #0002;
 }
 :root.acrylic {
-  --pane: rgb(250 250 252 / 0.43);
+  --pane: rgb(247 249 252 / 0.34);
   --float: rgb(248 249 251 / 0.75);
   --menu: rgb(251 251 252 / 0.75);
 }
 :root.acrylic.dark {
-  --pane: rgb(25 26 29 / 0.56);
+  --pane: rgb(22 24 29 / 0.45);
   --float: rgb(28 29 32 / 0.8);
   --menu: rgb(38 39 43 / 0.83);
 }
@@ -152,12 +152,12 @@ button > svg {
 /* Native blur is clipped to a single surface. Keep secondary popups legible
    without putting a backdrop behind the unused area between them. */
 :root.acrylic.has-portals {
-  --pane: rgb(248 249 252 / 0.9);
+  --pane: rgb(248 249 252 / 0.78);
   --float: rgb(248 249 251 / 0.97);
   --menu: rgb(251 251 252 / 0.97);
 }
 :root.acrylic.dark.has-portals {
-  --pane: rgb(30 31 35 / 0.92);
+  --pane: rgb(30 31 35 / 0.79);
   --float: rgb(28 29 32 / 0.97);
   --menu: rgb(38 39 43 / 0.98);
 }

@@ -44,7 +44,10 @@
       await invoke("test_cycle", { show: true });
       await wait(420);
       last = await native();
-      verify(last.mainVisible && last.cloaked > 0 && last.region > 0, "real show preserves native crop");
+      verify(
+        last.mainVisible && last.cloaked > 0 && last.region > 0 && !last.caption,
+        "real show preserves native crop",
+      );
       verify(
         Math.abs(last.height - first.height) < 2 && Math.abs(last.top - first.top) < 2,
         "reopening the panel must retain dock height",

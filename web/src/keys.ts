@@ -81,7 +81,7 @@ function handle(e: KeyboardEvent): boolean {
     return true;
   }
   if (node.closest("[contenteditable=true],textarea,input:not(#search-text)")) return false;
-  if (code === "Space") {
+  if (code === "Space" || key === " ") {
     if (dialog) app.close();
     else if (ids[sel.index]) app.show({ kind: "quick", id: ids[sel.index] });
     return true;

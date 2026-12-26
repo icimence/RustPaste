@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "@/components/motion/animated-toast-stack";
 import { bridge, isStack } from "./bridge";
+import { slidePanel } from "./frame";
 import { cue } from "./audio";
 import { initialQuery, language, pick, resetSelection, sameTag, type Selection } from "./domain";
 import type {
@@ -60,6 +61,8 @@ class ClipboardController {
   private writing = false;
   private uiReady = false;
   private requestFrame = 0;
+  private ticket = 0;
+  private motion = 0;
   get = () => this.value;
   subscribe = (notify: () => void) => {
     this.subscribers.add(notify);
@@ -139,7 +142,7 @@ class ClipboardController {
   }
   async start() {
     await Promise.all([
-      bridge.listen("opened", () => run(this.open())),
+      bridge.listen<number>("opened", ({ payload }) => run(this.open(payload))),
       bridge.listen("closed", () => this.closed()),
       bridge.listen("stack-changed", () => {
         if (isStack) run(this.refresh());
@@ -163,15 +166,24 @@ class ClipboardController {
     await bridge.ready();
     this.focus();
   }
-  async open() {
+  async open(ticket = 0) {
+    this.ticket = ticket;
+    const motion = ++this.motion;
     this.set({ visible: true, dialog: null, numbers: false });
-    await this.refresh(true);
+    try {
+      await this.refresh(true);
+    } finally {
+      if (ticket && this.motion === motion) run(slidePanel(ticket, true, () => motion === this.motion));
+    }
+    if (motion !== this.motion) return;
     if (!this.value.data?.needsSetup) {
       this.focus();
       cue("open", 0.62);
     }
   }
   closed() {
+    this.ticket = 0;
+    ++this.motion;
     ++this.requests;
     ++this.revision;
     toast.dismiss();
@@ -188,10 +200,12 @@ class ClipboardController {
   async hide() {
     if (!this.value.visible) return;
     cue("close", 0.64);
-    this.set({ visible: false, numbers: false });
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-      await new Promise<void>((resolve) => setTimeout(resolve, 128));
-    if (!this.value.visible) await bridge.hide();
+    const motion = ++this.motion;
+    try {
+      if (this.ticket) await slidePanel(this.ticket, false, () => motion === this.motion);
+    } finally {
+      if (motion === this.motion) await bridge.hide();
+    }
   }
   async command(cmd: string) {
     if (cmd === "locked") {

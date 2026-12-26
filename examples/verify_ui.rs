@@ -78,6 +78,7 @@ fn main() -> anyhow::Result<()> {
             commands::detail,
             commands::picture,
             commands::frame,
+            commands::present,
             commands::change,
             commands::startup_error,
             commands::preferences,

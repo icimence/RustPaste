@@ -104,7 +104,7 @@ export async function load(
         listener: true,
         shortcut: true,
         stackShortcut: true,
-        version: "1.0.1",
+        version: "1.0.2",
         error: "",
       };
       let rows: Entry[] = [];
@@ -209,6 +209,7 @@ export async function load(
             return true;
           }
           log.push({ name, args });
+          if (name === "present") return true;
           if (name === "scroll_web_page") return;
           if (name === "update_status")
             return { phase: "idle", version: "", checkedAt: 0, progress: 0, portable: false };
