@@ -252,6 +252,7 @@ fn ingest(app: &AppHandle, raw: clipboard::Incoming, epoch: u32) -> Result<()> {
         _ => false,
     };
     let id = s.db.record(capture)?;
+    let play_copy = s.db.config.prefs.sound && s.db.config.prefs.capture_sound;
     if enrich {
         let _ = runtime.lookup.try_send(id.clone());
     }
@@ -260,6 +261,9 @@ fn ingest(app: &AppHandle, raw: clipboard::Incoming, epoch: u32) -> Result<()> {
         s.stack.add(vec![id]);
     }
     drop(s);
+    if play_copy {
+        app.emit_to("main", "captured", ())?;
+    }
     app.emit_to("main", "changed", ())?;
     if stack {
         sync_stack(app)?;
@@ -725,7 +729,8 @@ impl Runtime {
             db.config.paused_until = -1;
             db.configure(db.config.clone())?;
         }
-        let db = Library::new(Storage::open(path)?)?;
+        let mut db = Library::new(Storage::open(path)?)?;
+        db.config.prefs.sound = false;
         let acrylic = platform::glass(&panel);
         platform::place_panel(&panel, None, 0)?;
         let inner = Session {

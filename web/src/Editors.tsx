@@ -1,0 +1,514 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Bold,
+  Check,
+  ClipboardCopy,
+  Download,
+  Eye,
+  Italic,
+  Layers,
+  LockKeyhole,
+  Pencil,
+  Pin,
+  RotateCw,
+  ScanText,
+  Strikethrough,
+  Underline,
+  X,
+} from "lucide-react";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/motion/popover";
+import {
+  ColorPicker,
+  ColorPickerArea,
+  ColorPickerHue,
+  ColorPickerSwatch,
+  ColorPickerHexInput,
+} from "@/components/motion/color-picker";
+import { Loader } from "@/components/motion/loader";
+import { PinButton } from "@/components/motion/pin-button";
+import { toast } from "@/components/motion/animated-toast-stack";
+import { Button, Field, Colors, Modal, IconButton, ConfirmButton } from "./Kit";
+import { app, report, run, useModel } from "./controller";
+import { bridge } from "./bridge";
+import { cue } from "./audio";
+import { countText, colorCode, ink, names, defaultBoardColor, clamp } from "./domain";
+import { cleanRich } from "./content";
+import { BodyText, Picture } from "./Clips";
+import { Settings, VaultDialog } from "./Settings";
+import type { Dialog, Entry } from "./types";
+
+function BoardDialog({ id, ids }: { id?: string; ids?: string[] }) {
+  const { data } = useModel(),
+    t = app.t;
+  const board = app.boardById(id || "");
+  const [title, setTitle] = useState(board?.title || "");
+  const [color, setColor] = useState(board?.color || defaultBoardColor(data!.boards));
+  const label = board ? t("编辑收藏板", "Edit Pinboard") : t("新建收藏板", "New Pinboard");
+  const save = () => app.makeBoard(title.trim(), color, id, ids);
+  return (
+    <Modal className="form-dialog board-dialog" title={label}>
+      <div className="form-symbol" style={{ color, backgroundColor: color + "1c" }}>
+        <Pin />
+      </div>
+      <h2>{label}</h2>
+      <Field
+        value={title}
+        autoFocus
+        maxLength={48}
+        placeholder={t("收藏板名称", "Pinboard name")}
+        aria-label={t("收藏板名称", "Pinboard name")}
+        onFocus={(e) => e.target.select()}
+        onChange={setTitle}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && title.trim() && !e.nativeEvent.isComposing) run(save());
+        }}
+      />
+      <Colors value={color} onChange={setColor} />
+      <div className="form-actions">
+        <Button onClick={() => app.close()}>{t("取消", "Cancel")}</Button>
+        <ConfirmButton action={save} disabled={!title.trim()}>
+          {board ? t("保存", "Save") : t("创建", "Create")}
+        </ConfirmButton>
+      </div>
+    </Modal>
+  );
+}
+function DateDialog() {
+  const [start, setStart] = useState(""),
+    [end, setEnd] = useState("");
+  const t = app.t,
+    title = t("日期范围", "Date range");
+  function submit() {
+    const from = new Date(start + "T00:00:00"),
+      until = new Date(end + "T00:00:00");
+    if (!start || !end || from > until) return;
+    until.setDate(until.getDate() + 1);
+    app.close();
+    app.toggleTag({
+      type: "date",
+      label: start + " – " + end,
+      value: start + "/" + end,
+      after: +from,
+      before: +until,
+    });
+  }
+  return (
+    <Modal title={title} className="form-dialog">
+      <h2>{title}</h2>
+      <Field type="date" label={t("开始", "From")} value={start} onChange={setStart} />
+      <Field type="date" label={t("结束", "To")} min={start} value={end} onChange={setEnd} />
+      <div className="form-actions">
+        <Button onClick={() => app.close()}>{t("取消", "Cancel")}</Button>
+        <Button variant="primary" disabled={!start || !end || start > end} onClick={submit}>
+          {t("应用", "Apply")}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+function Prompt({ dialog }: { dialog: Extract<Dialog, { kind: "prompt" }> }) {
+  const t = app.t;
+  const [busy, setBusy] = useState(false);
+  const invoke = async (extra: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await dialog.run(extra);
+      if (app.get().dialog === dialog) app.close();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={dialog.label} className="form-dialog" dismissible={!busy}>
+      <span className={"form-symbol" + (dialog.danger ? " danger-symbol" : "")}>
+        {dialog.danger ? <AlertCircle /> : <LockKeyhole />}
+      </span>
+      <h2>{dialog.label}</h2>
+      <p className="prompt-body">{dialog.body}</p>
+      <div className="form-actions">
+        <Button disabled={busy} onClick={() => app.close()}>
+          {t("取消", "Cancel")}
+        </Button>
+        {dialog.extra && (
+          <Button disabled={busy} onClick={() => run(invoke(true))}>
+            {dialog.extra}
+          </Button>
+        )}
+        <ConfirmButton disabled={busy} danger={dialog.danger} action={() => invoke(false)}>
+          {dialog.accept}
+        </ConfirmButton>
+      </div>
+    </Modal>
+  );
+}
+function Bubble({ id, children, mode }: { id: string; children: ReactNode; mode: string }) {
+  const spot = () => {
+    const r = document.getElementById("clip-" + id)?.getBoundingClientRect();
+    const shelf = document.getElementById("deck")?.getBoundingClientRect();
+    const y = r?.top ?? (shelf?.top ?? innerHeight) + 44;
+    return {
+      left: clamp(r ? r.left + r.width / 2 : innerWidth / 2, 15, innerWidth - 15),
+      top: Math.max(Math.min(402, innerHeight - 28), y),
+    };
+  };
+  const [pos, place] = useState(spot);
+  useLayoutEffect(() => {
+    const recalc = () => place(spot());
+    const rail = document.getElementById("rail");
+    rail?.addEventListener("scroll", recalc);
+    window.addEventListener("resize", recalc);
+    return () => {
+      rail?.removeEventListener("scroll", recalc);
+      window.removeEventListener("resize", recalc);
+    };
+  }, [id]);
+  return (
+    <Popover
+      open
+      side="top"
+      align="center"
+      sideOffset={9}
+      panelRadius={21}
+      gooStrength={3}
+      onOpenChange={(open) => {
+        if (!open && app.get().dialog?.kind === mode) app.close();
+      }}
+    >
+      <PopoverTrigger>
+        <Button
+          className="point-anchor"
+          tabIndex={-1}
+          style={pos}
+          aria-label={app.t("当前记录", "Current clip")}
+        />
+      </PopoverTrigger>
+      <PopoverContent className={"entry-bubble max-w-none p-0 " + mode + "-bubble"}>
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+function Rename({ item }: { item: Entry }) {
+  const t = app.t;
+  const [title, setTitle] = useState(item.title);
+  const save = async () => {
+    await app.mutate({ op: "rename", id: item.id, title });
+    app.close();
+  };
+  return (
+    <div className="name-entry">
+      <Field
+        value={title}
+        aria-label={t("标题", "Title")}
+        autoFocus
+        placeholder={names(t)[item.kind]}
+        maxLength={120}
+        onChange={setTitle}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) run(save());
+        }}
+      />
+      <ConfirmButton action={save}>{t("完成", "Done")}</ConfirmButton>
+    </div>
+  );
+}
+function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) {
+  const t = app.t;
+  const box = useRef<HTMLDivElement>(null);
+  const [, sync] = useState(0);
+  const formats = [
+    ["bold", Bold, t("粗体", "Bold")],
+    ["italic", Italic, t("斜体", "Italic")],
+    ["underline", Underline, t("下划线", "Underline")],
+    ["strikeThrough", Strikethrough, t("删除线", "Strikethrough")],
+  ] as const;
+  useLayoutEffect(() => {
+    const editor = box.current!;
+    if (item?.html) editor.innerHTML = cleanRich(item.html);
+    else editor.textContent = item?.text || initial;
+    const focus = window.setTimeout(() => editor.focus({ preventScroll: true }), 30);
+    const onSelection = () => sync((n) => n + 1);
+    document.addEventListener("selectionchange", onSelection);
+    return () => {
+      clearTimeout(focus);
+      document.removeEventListener("selectionchange", onSelection);
+    };
+  }, [item, initial]);
+  const save = async () => {
+    const root = box.current!;
+    const text = root.innerText.replace(/\r\n/g, "\n");
+    if (!text.trim()) {
+      root.focus();
+      return report(t("请输入文本", "Enter some text"));
+    }
+    const html = root.querySelector("b,strong,i,em,u,s,strike,pre,ol,ul,h1,h2,h3,code,[style]")
+      ? cleanRich(root.innerHTML)
+      : "";
+    await app.save(item?.id || "", text, html);
+  };
+  return (
+    <>
+      <div className="editor-bar">
+        <Button onClick={() => app.close()} variant="ghost">
+          {t("取消", "Cancel")}
+        </Button>
+        <div className="format-row">
+          {formats.map(([cmd, Icon, label]) => (
+            <IconButton
+              key={cmd}
+              label={label}
+              onPointerDown={(e) => e.preventDefault()}
+              aria-pressed={document.queryCommandState(cmd)}
+              onClick={() => {
+                box.current?.focus();
+                document.execCommand(cmd);
+                sync((n) => n + 1);
+              }}
+            >
+              <Icon />
+            </IconButton>
+          ))}
+        </div>
+        <ConfirmButton action={save}>{t("保存", "Save")}</ConfirmButton>
+      </div>
+      <div
+        ref={box}
+        className="editor-area rich"
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-multiline
+        aria-label={t("正文", "Content")}
+        spellCheck={false}
+        onPaste={(e) => {
+          e.preventDefault();
+          document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+        }}
+        onDrop={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.ctrlKey && ["KeyS", "Enter"].includes(e.code)) {
+            e.preventDefault();
+            run(save());
+          }
+        }}
+      />
+    </>
+  );
+}
+function ColorEditor({ item }: { item: Entry }) {
+  const t = app.t;
+  const [color, setColor] = useState(colorCode(item.text));
+  return (
+    <>
+      <div className="editor-bar">
+        <Button onClick={() => app.close()} variant="ghost">
+          {t("取消", "Cancel")}
+        </Button>
+        <strong>{t("编辑颜色", "Edit color")}</strong>
+        <ConfirmButton action={() => app.save(item.id, colorCode(color), "")}>
+          {t("保存", "Save")}
+        </ConfirmButton>
+      </div>
+      <ColorPicker className="color-studio" alpha={false} value={color} onValueChange={setColor}>
+        <ColorPickerArea label={t("饱和度与亮度", "Saturation and brightness")} />
+        <ColorPickerHue label={t("色调", "Hue")} />
+        <div className="flex items-center gap-2">
+          <ColorPickerSwatch />
+          <ColorPickerHexInput aria-label={t("十六进制色值", "Hex color")} />
+        </div>
+      </ColorPicker>
+    </>
+  );
+}
+function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) {
+  const { data } = useModel();
+  const [reading, read] = useState(false);
+  const [extracted, showText] = useState("");
+  const t = app.t;
+  const header = item.title || names(t)[item.kind];
+  const locked = app.boardById(item.board)?.locked;
+  const ocr = async () => {
+    if (reading) return;
+    read(true);
+    try {
+      const result = await bridge.recognize(item.id);
+      if (result) showText(result);
+      else toast.info(t("图像中未识别到文字", "No text recognized"));
+    } finally {
+      read(false);
+    }
+  };
+  if (extracted) return <TextEditor initial={extracted} />;
+  return (
+    <>
+      <div className="editor-bar quick-bar">
+        <Button
+          variant="ghost"
+          className="entry-name"
+          onClick={() => app.show({ kind: "rename", id: item.id })}
+        >
+          <span>{header}</span>
+        </Button>
+        <div className="format-row">
+          {item.kind === "image" ? (
+            <>
+              <IconButton
+                label={t("向右旋转", "Rotate Right")}
+                onClick={() => run(app.mutate({ op: "rotate", id: item.id }).then(onChanged))}
+              >
+                <RotateCw />
+              </IconButton>
+              <IconButton
+                label={t("提取文字", "Extract text")}
+                disabled={reading}
+                onClick={() => run(ocr())}
+              >
+                {reading ? <Loader size={15} /> : <ScanText />}
+              </IconButton>
+            </>
+          ) : (
+            item.kind !== "file" && (
+              <IconButton label={t("编辑", "Edit")} onClick={() => app.show({ kind: "edit", id: item.id })}>
+                <Pencil />
+              </IconButton>
+            )
+          )}
+          {!locked && (
+            <>
+              <IconButton
+                label={t("保存到文件", "Save to file")}
+                onClick={() =>
+                  run(
+                    bridge.save(item.id).then((saved) => {
+                      if (saved) toast.success(t("已保存", "Saved"));
+                    }),
+                  )
+                }
+              >
+                <Download />
+              </IconButton>
+              <PinButton
+                pinned={!!item.board}
+                sound
+                showLabel={false}
+                className="quick-pin"
+                labels={{
+                  pin: t("固定", "Pin"),
+                  pinned: t("已固定", "Pinned"),
+                  pinName: t("固定 {name}", "Pin {name}"),
+                }}
+                onPinnedChange={(v) => {
+                  if (!v) run(app.pin([item.id], "").then(onChanged));
+                  else if (data!.boards.length === 1)
+                    run(app.pin([item.id], data!.boards[0].id).then(onChanged));
+                  else app.show({ kind: "board", ids: [item.id] });
+                }}
+              />
+            </>
+          )}
+          <IconButton label={t("关闭", "Close")} onClick={() => app.close()}>
+            <X />
+          </IconButton>
+        </div>
+      </div>
+      <div className={"quick-content " + item.kind}>
+        {item.kind === "text" ? (
+          <div className="quick-text">
+            <BodyText item={item} full />
+          </div>
+        ) : item.kind === "color" ? (
+          <div className="swatch" style={{ color: ink(item.text), backgroundColor: colorCode(item.text) }}>
+            {colorCode(item.text)}
+          </div>
+        ) : (
+          <Picture item={item} full />
+        )}
+      </div>
+      <div className="quick-foot">
+        <span>
+          {item.kind === "text"
+            ? countText(item.count, t)
+            : item.kind === "image"
+              ? item.width + " × " + item.height
+              : item.text}
+        </span>
+        {["file", "link"].includes(item.kind) && (
+          <Button onClick={() => run(app.openItem(item))}>
+            {t("打开", "Open")}
+            <ArrowUpRight size={14} />
+          </Button>
+        )}
+        <IconButton
+          label={t("复制", "Copy")}
+          sound={false}
+          onClick={() => run(app.choose(false, false, false, [item.id]))}
+        >
+          <ClipboardCopy />
+        </IconButton>
+      </div>
+    </>
+  );
+}
+function EntryDialog({ mode, id }: { mode: "quick" | "edit" | "rename"; id: string }) {
+  const [item, setItem] = useState<Entry>();
+  const [version, bump] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (id)
+      bridge.detail(id).then(
+        (row) => {
+          if (live) setItem(row);
+        },
+        (error) => {
+          if (live) {
+            app.close();
+            report(error);
+          }
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [id, version]);
+  return (
+    <Bubble mode={mode} id={id}>
+      {!id ? (
+        <TextEditor />
+      ) : !item ? (
+        <div className="loading">
+          <Loader size={24} />
+        </div>
+      ) : mode === "rename" ? (
+        <Rename item={item} />
+      ) : mode === "edit" && item.kind === "color" ? (
+        <ColorEditor item={item} />
+      ) : mode === "edit" && !["image", "file"].includes(item.kind) ? (
+        <TextEditor item={item} />
+      ) : (
+        <QuickLook item={item} onChanged={() => bump((n) => n + 1)} />
+      )}
+    </Bubble>
+  );
+}
+export function Dialogs() {
+  const { dialog } = useModel();
+  if (!dialog) return null;
+  switch (dialog.kind) {
+    case "settings":
+      return <Settings tab={dialog.tab} />;
+    case "dates":
+      return <DateDialog />;
+    case "prompt":
+      return <Prompt dialog={dialog} />;
+    case "board":
+      return <BoardDialog id={dialog.id} ids={dialog.ids} />;
+    case "transfer":
+      return <VaultDialog board={dialog.board} operation={dialog.operation} />;
+    default:
+      return <EntryDialog mode={dialog.kind} key={dialog.id + dialog.kind} id={dialog.id} />;
+  }
+}

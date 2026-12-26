@@ -23,6 +23,14 @@ fn restart(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn ocr_check(png: Vec<u8>) -> String {
+    match rustpaste::platform::ocr(&png) {
+        Ok(text) if text.replace(' ', "").contains("2875") => "passed".into(),
+        Ok(_) => "did not recognize the test string".into(),
+        Err(e) => format!("unavailable ({e})"),
+    }
+}
+#[tauri::command]
 fn ready(window: WebviewWindow) -> Result<(), String> {
     let script = if std::env::args().any(|s| s == "--first-run") {
         include_str!("../tests/first-run.browser.js")
@@ -64,6 +72,7 @@ fn main() -> anyhow::Result<()> {
             commands::change,
             commands::startup_error,
             commands::preferences,
+            ocr_check,
             restart,
             ready,
             finish

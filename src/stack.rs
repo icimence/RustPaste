@@ -153,6 +153,28 @@ impl Stack {
                     self.active = true;
                 }
             }
+            "order" => {
+                // Each row has its own key, including repeated clips. A copy can
+                // arrive while dragging; never replace a newer, longer queue.
+                let positions: std::collections::HashMap<_, _> = action
+                    .ids
+                    .iter()
+                    .enumerate()
+                    .map(|(index, id)| (id.as_str(), index))
+                    .collect();
+                ensure!(
+                    positions.len() == self.len()
+                        && action.ids.len() == self.len()
+                        && self
+                            .queue
+                            .rows
+                            .iter()
+                            .all(|r| positions.contains_key(r.key.as_str())),
+                    "粘贴栈已变化，请重新拖动"
+                );
+                self.checkpoint();
+                self.queue.rows.sort_by_key(|r| positions[r.key.as_str()]);
+            }
             "move" => {
                 if key == action.before {
                     return Ok(());

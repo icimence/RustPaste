@@ -68,6 +68,7 @@ fn run() -> anyhow::Result<()> {
             commands::pick_app,
             commands::stack_snapshot,
             commands::stack_action,
+            commands::stack_image,
             commands::move_stack,
             rustpaste::sync::sync_action
         ])

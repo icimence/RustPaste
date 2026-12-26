@@ -2,6 +2,8 @@
 
 Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史记录，在当前应用中搜索、整理和粘贴以前复制的内容。
 
+基于 Rust、Tauri 2、React 和 TypeScript。交互组件和声音来自 [beUI](https://beui.dev/)，窗口背景由 Windows 原生合成。界面支持简体中文、英文、浅色和深色模式。
+
 ## 安装与首次启动
 
 运行安装包，按提示为当前用户安装。也可以直接启动独立的 RustPaste.exe。需要 Windows x64 和 WebView2 运行时。
@@ -10,6 +12,7 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 
 - 默认用 **Ctrl + Alt + V** 打开面板，也可以单击托盘图标。按 Esc 或单击其他窗口收起。右键托盘图标可暂停、继续、锁定和退出。
 - 拖动顶边调整高度。缩小到一定高度会进入紧凑模式，双击顶边恢复默认高度。
+- “设置 → 声音”可以调节应用内音量或静音。按键、菜单、拖放和收藏操作使用本地合成的短音效。后台复制提示音单独设置，默认关闭。
 - 直接键入搜索，按 Ctrl + F 展开全部筛选条件。不同类别取交集，同一类别可选择多个值。第一次回车进入结果区，再次回车粘贴。Ctrl + G 返回记录所在位置。
 - 点击工具栏的 **+** 创建收藏板，选择颜色并输入名称。可以拖动卡片到收藏板，或右键多选的卡片批量固定。拖动调整板或板内记录顺序。
 - 正常固定会保留历史归属，每条记录同时最多属于一个收藏板。清空历史不会删除固定内容。删除收藏板会移除仅在这个板内的条目。
@@ -66,12 +69,17 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 
 ## 开发
 
-使用 Rust MSVC 工具链、Visual Studio C++ 构建工具和 WebView2。应用将前端资源直接打包进可执行文件。构建安装包另需 Tauri CLI。
+使用 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、WebView2、Node.js 22.12 或更高版本和 Bun。前端打包进可执行文件，无需另外运行服务器。Tauri CLI 已列为项目开发依赖。
 
 ```powershell
-cargo run --locked
-cargo build --release --locked
-tauri bundle --bundles nsis --ci
+bun install --frozen-lockfile
+bun run dev
 ```
+
+运行 `bun run build` 构建应用与 NSIS 安装包。只需要可执行文件时，先运行 `bun run build:web`，再运行 `cargo build --release --locked`。
+
+## 开源许可
+
+RustPaste 采用 [MIT 许可](LICENSE)。[beUI 组件源代码](web/beui/README.md) 保留 [上游 MIT 许可](web/beui/LICENSE)。前端依赖许可可在应用“设置 → 关于”或 [NOTICE](web/NOTICE.txt) 中查看。
 
 [官网交互对照](docs/REFERENCE.md) · [测试与兼容性](docs/VERIFICATION.md)

@@ -5,13 +5,12 @@
 在仓库根目录执行以下命令。涉及桌面注册的测试请在没有运行 RustPaste 时单独运行。
 
 ```powershell
+bun install --frozen-lockfile
+bun run build:web
 cargo fmt --check
 cargo test --locked
 cargo clippy --locked --all-features --all-targets -- -D warnings
-node --test tests/core.test.cjs
-.\tests\run-ui.ps1
-.\tests\run-ui.ps1 -Scene onboarding
-.\tests\run-ui.ps1 -Scene paused
+bun run test
 cargo run --locked --features ui-verification --example verify_ui -- --first-run
 cargo run --locked --features ui-verification --example verify_ui
 cargo test --locked --lib native_registration -- --ignored

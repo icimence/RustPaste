@@ -39,6 +39,9 @@ pub struct Prefs {
     pub plain_key: String,
     pub startup: bool,
     pub device: String,
+    pub sound: bool,
+    pub volume: u8,
+    pub capture_sound: bool,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -73,11 +76,15 @@ impl Default for Prefs {
             plain_key: "Shift".into(),
             startup: false,
             device: "Windows".into(),
+            sound: true,
+            volume: 26,
+            capture_sound: false,
         }
     }
 }
 impl Prefs {
     pub fn validate(&self) -> Result<()> {
+        ensure!(self.volume <= 100, "音量应在 0 到 100 之间");
         ensure!(
             matches!(self.keep, 0 | 1 | 7 | 30 | 365),
             "请选择有效的历史保留期限"

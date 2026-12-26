@@ -38,10 +38,10 @@ pub fn snapshot(runtime: State<Runtime>) -> Value {
         .filter(|(name, _)| visible.contains(name.as_str()))
         .collect();
     let connections:Vec<_>=db.config.connections.iter().map(|c|json!({
-        "path":c.path,"board":c.board,"owner":c.owner,"writable":c.writable,"lastSync":c.last_sync
+        "id":c.id,"path":c.path,"board":c.board,"owner":c.owner,"writable":c.writable,"lastSync":c.last_sync
     })).collect();
     let mut data = json!({
-        "needsSetup":!db.config.started,"apps":apps,"prefs":db.config.prefs,"boards":db.config.boards,
+        "version":env!("CARGO_PKG_VERSION"),"needsSetup":!db.config.started,"apps":apps,"prefs":db.config.prefs,"boards":db.config.boards,
         "recording":db.config.active(),"pausedUntil":db.config.paused_until,
         "total":db.items.values().filter(|item|item.history && !db.config.locked(&item.board)).count(),
         "devices":runtime::recent_devices(&s),"undo":db.can_undo(),"target":s.target.map(|target|target.label()).unwrap_or_default(),
@@ -349,6 +349,38 @@ fn update_stack(mut s: MutexGuard<crate::runtime::Session>, mut action: StackAct
         }
     }
     s.stack.edit(action)
+}
+#[tauri::command]
+pub async fn stack_image(
+    app: AppHandle,
+    runtime: State<'_, Runtime>,
+    request: tauri::ipc::Request<'_>,
+) -> Reply<()> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("需要图像数据".into());
+    };
+    let pixels = media::decode(bytes, false).map_err(message)?;
+    let (mut item, data) = media::picture(&pixels).map_err(message)?;
+    let mut s = runtime.session();
+    if !s.stack.active() {
+        return Err("粘贴栈已关闭".into());
+    }
+    item.app = "rustpaste".into();
+    let source =
+        s.db.config
+            .apps
+            .get("rustpaste")
+            .cloned()
+            .unwrap_or_default();
+    let id =
+        s.db.record(Capture { item, data, source })
+            .map_err(message)?;
+    if s.db.config.prefs.ocr {
+        let _ = runtime.lookup.try_send(id.clone());
+    }
+    s.stack.add(vec![id]);
+    drop(s);
+    runtime::sync_stack(&app).map_err(message)
 }
 #[tauri::command]
 pub async fn stack_action(
