@@ -190,6 +190,7 @@ type Flag =
   | "startup"
   | "screen"
   | "previews"
+  | "webQuickLook"
   | "ocr"
   | "confidential"
   | "transient"
@@ -322,10 +323,18 @@ function Privacy() {
         />
         <Preference
           field="previews"
-          title={t("生成链接预览", "Generate link previews")}
+          title={t("复制时生成链接缩略图", "Fetch link thumbnails on copy")}
           help={t(
             "访问复制的公开 HTTPS 链接。可能触发一次性链接或网站统计。",
             "Visits public HTTPS links. May activate one-time links or website analytics.",
+          )}
+        />
+        <Preference
+          field="webQuickLook"
+          title={t("空格预览网页", "Web pages in Quick Look")}
+          help={t(
+            "在快速查看中用独立的 WebView2 加载所选网址。访问页面可能触发一次性链接。",
+            "Load the selected URL in a separate WebView2 when previewing it. This can activate one-time links.",
           )}
         />
         <Preference

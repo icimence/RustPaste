@@ -228,7 +228,7 @@ test("Pausing from the keyboard offers a duration before changing state", async 
   await expect.poll(() => calls(page, "pause")).toContainEqual({ minutes: 0 });
   expect(errors).toEqual([]);
 });
-test("Link reader makes no automatic request; Quick Look can pin to an existing board", async ({
+test("Quick Look loads the link on demand, switches to Reader and can pin to an existing board", async ({
   page,
 }) => {
   const errors = await load(page);
@@ -236,8 +236,10 @@ test("Link reader makes no automatic request; Quick Look can pin to an existing 
   await page.keyboard.press("Space");
   await expect(page.locator(".quick-content.link")).toBeVisible();
   expect(await calls(page, "read_link")).toHaveLength(0);
-  await page.getByRole("button", { name: "联网阅读", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).testHost.web?.id)).toBe("6");
+  await page.getByRole("button", { name: "阅读模式", exact: true }).click();
   await expect(page.getByText("Read this safely.")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).testHost.web)).toBeNull();
   await page.locator(".quick-pin").click();
   await expect(page.locator(".pin-choices")).toBeVisible();
   await page.locator(".pin-choices").getByRole("button", { name: "重要笔记" }).click();

@@ -1,5 +1,7 @@
 //! Real WebView2/Tauri integration test. This binary deliberately does not
 //! register commands that send input, write the clipboard, or modify settings.
+#[path = "verify_ui/inspect.rs"]
+mod inspect;
 use rustpaste::{commands, runtime::Runtime};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -34,6 +36,8 @@ async fn ocr_check(png: Vec<u8>) -> String {
 fn ready(window: WebviewWindow) -> Result<(), String> {
     let script = if std::env::args().any(|s| s == "--first-run") {
         include_str!("../tests/first-run.browser.js")
+    } else if std::env::args().any(|s| s == "--web-page") {
+        include_str!("../tests/web-page.browser.js")
     } else {
         include_str!("../tests/native.browser.js")
     };
@@ -53,8 +57,13 @@ fn finish(app: AppHandle, ok: bool, report: String) {
         kind > 0 && inside && outside
     };
     let hidden = !window.is_visible().unwrap_or(true);
-    let success = ok && clipped && hidden;
-    println!("WebView2 {report} | region={clipped} | hidden={hidden}");
+    let area = window.current_monitor().unwrap().unwrap().work_area().size;
+    let bounded = rect.height < area.height && rect.width < area.width;
+    let success = ok && clipped && hidden && bounded;
+    println!(
+        "WebView2 {report} | region={clipped} | hidden={hidden} | native {}x{} on {}x{}",
+        rect.width, rect.height, area.width, area.height
+    );
     PASS.store(success, Ordering::Release);
     app.exit(if success { 0 } else { 1 });
 }
@@ -73,6 +82,10 @@ fn main() -> anyhow::Result<()> {
             commands::startup_error,
             commands::preferences,
             rustpaste::updates::update_status,
+            rustpaste::web_preview::scroll_web_page,
+            inspect::native_layout,
+            inspect::test_cycle,
+            inspect::test_capture,
             ocr_check,
             restart,
             ready,
@@ -85,18 +98,38 @@ fn main() -> anyhow::Result<()> {
                 std::env::args().any(|s| s == "--first-run"),
             )?;
             app.manage(Fixture(path));
+            let web_page = std::env::args().any(|s| s == "--web-page");
+            if web_page {
+                use rustpaste::model::{Capture, Item, Kind};
+                let rt = app.state::<Runtime>();
+                let mut session = rt.session();
+                let mut item = Item::new(
+                    Kind::Link,
+                    "https://github.com/icimence/RustPaste/releases".to_string(),
+                );
+                item.app = "tests".into();
+                item.time += 100;
+                let source = session.db.config.apps["tests"].clone();
+                session.db.config.paused_until = 0;
+                session.db.record(Capture {
+                    item,
+                    source,
+                    ..Default::default()
+                })?;
+                session.db.config.paused_until = -1;
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(25));
+                std::thread::sleep(Duration::from_secs(if web_page { 85 } else { 25 }));
                 eprintln!("WebView2 test exceeded its time limit");
                 handle.exit(1);
             });
             Ok(())
         })
         .build(tauri::generate_context!())?;
-    app.run(|_, _| {});
+    let code = app.run_return(|_, _| {});
     anyhow::ensure!(
-        PASS.load(Ordering::Acquire),
+        code == 0 && PASS.load(Ordering::Acquire),
         "WebView2 integration test failed"
     );
     Ok(())

@@ -30,6 +30,8 @@ export const bridge = {
   detail: (id: string) => invoke<Entry>("detail", { id }),
   readLink: (id: string) =>
     invoke<{ title: string; host: string; paragraphs: string[] }>("read_link", { id }),
+  scrollPage: (token: string, delta: number) =>
+    invoke<void>("scroll_web_page", { token, delta: Math.round(delta) }),
   fileView: (id: string, page: number) =>
     invoke<{ pages: number; text: string; image: string; truncated: boolean } | null>("file_view", {
       id,
@@ -39,7 +41,12 @@ export const bridge = {
   change: (action: Change) => invoke<{ focus: string; board: string }>("change", { action }),
   choose: (ids: string[], paste: boolean, plain: boolean, asFile: boolean) =>
     invoke<"sent" | "copied" | "manual" | "changed">("choose", { ids, paste, plain, asFile }),
-  frame: (rects: Rect[]) => invoke<void>("frame", { rects }),
+  frame: (rects: Rect[], web?: { id: string; token: string; bounds: Rect }) =>
+    invoke<boolean>("frame", {
+      rects,
+      viewport: { width: innerWidth, height: innerHeight },
+      web: web ?? null,
+    }),
   hide: () => invoke<void>("hide"),
   quit: () => invoke<void>("quit"),
   preferences: (prefs: Prefs, start = false, record = false) =>

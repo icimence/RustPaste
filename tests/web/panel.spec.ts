@@ -115,8 +115,11 @@ test("Settings, audio, privacy and shortcuts", async ({ page }) => {
   await expect(page.getByText("忽略应用")).toBeVisible();
   await shot(page, "privacy");
   const before = await counts();
-  await page.getByRole("switch", { name: "生成链接预览" }).click();
-  await expect(page.getByRole("switch", { name: "生成链接预览" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("switch", { name: "复制时生成链接缩略图" }).click();
+  await expect(page.getByRole("switch", { name: "复制时生成链接缩略图" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   expect(await counts()).toBe(before);
   await page.getByRole("button", { name: "快捷键", exact: true }).click();
   await expect(page.getByText("唤起 RustPaste")).toBeVisible();

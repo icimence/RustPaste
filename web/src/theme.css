@@ -149,6 +149,18 @@ button > svg {
 .acrylic .glass-base {
   backdrop-filter: none;
 }
+/* Native blur is clipped to a single surface. Keep secondary popups legible
+   without putting a backdrop behind the unused area between them. */
+:root.acrylic.has-portals {
+  --pane: rgb(248 249 252 / 0.9);
+  --float: rgb(248 249 251 / 0.97);
+  --menu: rgb(251 251 252 / 0.97);
+}
+:root.acrylic.dark.has-portals {
+  --pane: rgb(30 31 35 / 0.92);
+  --float: rgb(28 29 32 / 0.97);
+  --menu: rgb(38 39 43 / 0.98);
+}
 .app-button {
   font-family: inherit;
   font-size: 13px;

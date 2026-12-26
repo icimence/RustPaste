@@ -34,6 +34,8 @@ cargo run --locked --offline --example verify_release -- dist
 cargo run --locked --offline --example verify_feed -- dist
 ```
 
+可在末尾追加旧版号，例如 `cargo run --locked --offline --example verify_feed -- dist 1.0.0`。这样使用旧版本号和实际更新判断规则，核对两类客户端能否收到新的正式版。测试不执行下载文件。
+
 这里的 `--offline` 仅约束 Cargo 下载依赖。校验程序仍需访问 GitHub。初次公开发布后若 CDN 尚未刷新，稍后重新检查即可。
 
 直接检出 `v1.0.0` 标签时，以上最后一条命令需加 `--features ui-verification`，让独立校验工具链接 [TaskDialogIndirect 所需的 Windows 控件清单](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect)。正式应用已包含该清单，后续提交也将其默认链接到校验工具。

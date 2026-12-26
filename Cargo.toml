@@ -1,6 +1,6 @@
 [package]
 name = "rustpaste"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -30,6 +30,7 @@ tauri-plugin-updater = { version = "2.11", default-features = false, features = 
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 window-vibrancy = "0.6"
+webview2-com = "0.38"
 zeroize = "1"
 windows_api = { package = "windows", version = "0.61", features = [
     "Foundation", "Data_Pdf", "Graphics_Imaging", "Media_Ocr", "Security_Credentials_UI",
@@ -59,7 +60,7 @@ windows-sys = { version = "0.61", features = [
 tempfile = "3"
 
 [dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops", "Win32_UI_Controls"] }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Dwm", "Win32_System_StationsAndDesktops", "Win32_UI_Controls"] }
 
 [features]
 default = ["custom-protocol"]

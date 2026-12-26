@@ -45,6 +45,7 @@ export type Prefs = {
   plain: boolean;
   screen: boolean;
   previews: boolean;
+  webQuickLook: boolean;
   ocr: boolean;
   confidential: boolean;
   transient: boolean;

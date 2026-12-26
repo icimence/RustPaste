@@ -547,9 +547,11 @@ export interface PopoverContentProps {
   children: ReactNode;
   /** Classes merged onto the panel's content box. */
   className?: string;
+  /** Keep the measured panel inside the viewport, including after async layout. */
+  collisionPadding?: number;
 }
 
-export function PopoverContent({ children, className }: PopoverContentProps) {
+export function PopoverContent({ children, className, collisionPadding }: PopoverContentProps) {
   const ctx = usePopoverContext("PopoverContent");
   const [portalReady, setPortalReady] = useState(false);
   const {
@@ -581,6 +583,7 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
     triggerRef,
     measureRef,
     portalReady,
+    collisionPadding !== undefined,
   );
 
   useEffect(() => setPortalReady(true), []);
@@ -646,13 +649,23 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
   // hydration. This preserves SSR without regenerating the page on the client.
   if (!portalReady) return null;
 
+  // Constrain the visible content, not the (potentially one-pixel) trigger.
+  // The goo layer and its content must move together to keep the mask aligned.
+  const fit = (origin: number, offset: number, size: number, limit: number) => {
+    if (collisionPadding === undefined) return origin;
+    const min = collisionPadding - offset;
+    return Math.round(Math.max(min, Math.min(origin, limit - size - offset - collisionPadding)));
+  };
+  const left = fit(layout?.trigger.left ?? 0, geo.left + geo.panel.x, geo.panel.w, window.innerWidth);
+  const top = fit(layout?.trigger.top ?? 0, geo.top + geo.panel.y, geo.panel.h, window.innerHeight);
+
   return createPortal(
     <div
       data-popover-portal=""
       className="pointer-events-none fixed left-0 top-0 z-[9999] isolate size-0"
       style={{
         visibility: layout && !closedAtRest ? "visible" : "hidden",
-        transform: `translate3d(${layout?.trigger.left ?? 0}px, ${layout?.trigger.top ?? 0}px, 0)`,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
       }}
     >
       {/* Fully opaque through the morph; carries the fade under reduced motion. */}

@@ -21,6 +21,11 @@ cargo test --locked --lib native_registration -- --ignored
 - 首次启动测试从空资料库开始，确认完成设置后记录数和收藏板数仍为零，再次加载资料库时直接打开历史面板，保留更新、声音与历史设置。
 - 界面测试模拟检查失败、下载、签名拒绝、就绪、安装受阻和重试，检查搜索焦点、选择、声音、菜单小圆点与主动安装操作。真实分发文件和公开更新入口按[发布步骤](RELEASING.md)单独验证。
 - 原生注册测试只注册并释放快捷键和剪贴板变化通知，不能替代应用之间的回贴测试。
+- 面板测试在 2560 × 1366、1280 × 720、720 × 480 和 390 × 600 逻辑像素下验证首末卡片的预览、重命名和编辑弹窗。还会检查切换链接时过期的网页加载结果、出错重试、关闭预览以及隐私开关。
+
+### WebView2 在线检查
+
+可选运行 `cargo run --locked --features ui-verification --example verify_ui -- --web-page`。这个独立测试使用临时资料库及固定的 [RustPaste 发布页](https://github.com/icimence/RustPaste/releases)，不访问系统剪贴板。系统合成器会隐藏测试窗口，测试进程在不激活窗口的情况下重复显示及收起，检查原生窗口边界、透明空隙和毛玻璃属性。测试还检查浏览器子窗口的可见性、层级、位置、权限及关闭后的面板恢复。页面滚动前后的实际渲染结果只写入 `target/screens/web-live.png` 与 `target/screens/web-scrolled.png`。
 
 可在允许创建非交互窗口站的 Windows 测试环境运行 `cargo test --locked --test private_clipboard -- --ignored --nocapture`。独立测试进程先确认新建的窗口站和桌面身份以及不可见状态，再用两个临时编辑框执行 Win32 复制、回贴和格式检查。系统拒绝创建时测试会直接失败并退出，绝不切换到当前桌面剪贴板。[Windows 窗口站说明](https://learn.microsoft.com/en-us/windows/win32/winstation/window-stations)
 

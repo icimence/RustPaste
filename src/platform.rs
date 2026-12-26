@@ -1,8 +1,8 @@
-use crate::{media, windows::Target};
+use crate::media;
 use anyhow::{anyhow, ensure, Context, Result};
 use serde::Deserialize;
 use std::os::windows::ffi::OsStrExt;
-use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::WebviewWindow;
 use windows_api::{
     core::{factory, HSTRING},
     Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap},
@@ -76,49 +76,6 @@ pub fn apply_region(hwnd: isize, scale: f64, rects: &[Rect]) -> Result<()> {
         }
     }
     Ok(())
-}
-pub fn place_panel(panel: &WebviewWindow, target: Option<Target>, size: u32) -> Result<()> {
-    let cursor = panel.cursor_position()?;
-    let (x, y) = target
-        .and_then(Target::monitor_point)
-        .unwrap_or((cursor.x, cursor.y));
-    let Some(monitor) = panel.monitor_from_point(x, y)?.or(panel.primary_monitor()?) else {
-        return Ok(());
-    };
-    let area = monitor.work_area();
-    let scale = monitor.scale_factor();
-    let w = area.size.width;
-    let h = area.size.height;
-    // Keep the host a pixel inside the work area. Only the regions representing
-    // the panel, menus and previews are visible or hit-testable.
-    let width = w.saturating_sub(2);
-    let height = h.saturating_sub(2);
-    let dip_width = width as f64 / scale;
-    let dip_height = height as f64 / scale;
-    let side = if size == 0 {
-        (dip_width * 0.178).clamp(212., 240.).round()
-    } else {
-        size as f64
-    };
-    let inset = if dip_width < 520. { 5. } else { 8. };
-    let side = side.min((dip_height - 104.).min(dip_width - 42.)).max(100.);
-    let bar = side + (side * 0.28).clamp(48., 74.).round() + (side * 0.10).clamp(14., 34.).round();
-    panel.set_position(PhysicalPosition::new(
-        area.position.x + 1,
-        area.position.y + 1,
-    ))?;
-    panel.set_size(PhysicalSize::new(width, height))?;
-    apply_region(
-        panel.hwnd()?.0 as isize,
-        scale,
-        &[Rect {
-            x: inset,
-            y: dip_height - inset - bar,
-            width: dip_width - inset * 2.,
-            height: bar,
-            radius: 25.,
-        }],
-    )
 }
 pub fn glass(window: &WebviewWindow) -> bool {
     window_vibrancy::apply_acrylic(window, Some((215, 215, 219, 40))).is_ok()

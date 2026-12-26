@@ -197,17 +197,28 @@ pub fn ready(app: AppHandle, runtime: State<Runtime>) -> Reply<()> {
     runtime::show_panel(&app, None).map_err(message)
 }
 #[tauri::command]
-pub fn frame(runtime: State<Runtime>, window: WebviewWindow, rects: Vec<Rect>) -> Reply<()> {
+pub fn frame(
+    runtime: State<Runtime>,
+    window: WebviewWindow,
+    rects: Vec<Rect>,
+    viewport: Option<crate::panel::Viewport>,
+    web: Option<crate::web_preview::Request>,
+) -> Reply<bool> {
     if window.label() != "main" {
-        return Ok(());
+        return Ok(false);
     }
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    let mut last = runtime.frames.lock().unwrap();
-    if *last != rects {
-        platform::apply_region(runtime.panel, scale, &rects).map_err(message)?;
-        *last = rects;
+    let (ok, bounds) = {
+        let mut layout = runtime.frames.lock().unwrap();
+        let applied = layout.fit(&window, &rects, viewport).map_err(message)?;
+        (
+            applied,
+            web.as_ref().and_then(|page| layout.guest(&page.bounds)),
+        )
+    };
+    if ok {
+        crate::web_preview::sync(&window, web, bounds).map_err(message)?;
     }
-    Ok(())
+    Ok(ok)
 }
 #[tauri::command]
 pub async fn preferences(

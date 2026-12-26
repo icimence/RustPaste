@@ -40,6 +40,7 @@ import { useKeyboard } from "./keys";
 const barSpring = { type: "spring", stiffness: 520, damping: 42, mass: 0.86 } as const;
 function SearchBar() {
   const { data, query } = useModel();
+  const reduce = useReducedMotion();
   const { tags, text, search } = query;
   const t = app.t;
   const [focused, setFocused] = useState(false);
@@ -89,7 +90,7 @@ function SearchBar() {
       className={cn("search-slot", search && "opened")}
       initial={false}
       animate={{ width: search ? (wide ? 410 : Math.min(340, innerWidth - 144)) : 32 }}
-      transition={barSpring}
+      transition={reduce ? { duration: 0 } : barSpring}
     >
       <motion.div
         className="search-wrap"

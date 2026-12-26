@@ -928,6 +928,45 @@ body .drop-shadow-2xl:has(.os-dialog) {
   max-height: initial;
 }
 
+.quick-bubble:has(.quick-content.link) {
+  width: min(930px, max(670px, 68vw), calc(100vw - 28px));
+}
+.entry-bubble .quick-content.link {
+  height: min(648px, max(302px, calc(100vh - 388px)), calc(100vh - 164px));
+  min-height: min(108px, 25vh);
+  max-height: none;
+  overflow: hidden;
+  display: block;
+  background: var(--card);
+}
+.web-page {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.web-message {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 12px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.web-message strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--foreground);
+}
+.web-message .app-button {
+  margin-top: 6px;
+}
+
 .pin-choices {
   display: flex;
   align-items: center;

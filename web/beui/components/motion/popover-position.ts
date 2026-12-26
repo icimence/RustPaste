@@ -39,6 +39,7 @@ export function usePopoverPortalPosition<
   triggerRef: MutableRefObject<TriggerElement | null>,
   contentRef: MutableRefObject<ContentElement | null>,
   active: boolean,
+  followAnchor = false,
 ) {
   const [layout, setLayout] = useState<PortalLayout | null>(null);
 
@@ -62,6 +63,16 @@ export function usePopoverPortalPosition<
     };
     setLayout((current) => (sameLayout(current, next) ? current : next));
   }, [contentRef, triggerRef]);
+
+  // A card can move without resizing its one-pixel anchor (virtual rail,
+  // smooth navigation, monitor switch). Measure the committed coordinates.
+  useLayoutEffect(() => {
+    const anchor = triggerRef.current;
+    if (!active || !followAnchor || !anchor) return;
+    const observer = new MutationObserver(update);
+    observer.observe(anchor, { attributes: true, attributeFilter: ["style"] });
+    return () => observer.disconnect();
+  }, [active, followAnchor, triggerRef, update]);
 
   useLayoutEffect(() => {
     update();

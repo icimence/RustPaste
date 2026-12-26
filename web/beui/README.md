@@ -4,6 +4,8 @@ These components and interface sounds come from [beUI](https://beui.dev) by Saur
 
 RustPaste uses the React components, Motion transitions and the local Web Audio sound engine. Theme integration and Windows window composition are handled separately. Components are bundled at build time. The running application never requests components or audio from a registry.
 
+The popover has a local opt-in adjustment for viewport edges. RustPaste uses it when the selected card is near a screen edge or moves on the virtualized rail. Other menus and selectors keep the original positioning behavior.
+
 Registry entries used in this directory
 
 - [button-base](https://beui.dev/r/button-base.json)

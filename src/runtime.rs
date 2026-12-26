@@ -52,7 +52,7 @@ pub struct Runtime {
     pub background: bool,
     pub held: AtomicUsize,
     pub busy: AtomicBool,
-    pub frames: Mutex<Vec<platform::Rect>>,
+    pub frames: Mutex<crate::panel::Layout>,
     pub lookup: mpsc::SyncSender<String>,
     pub syncing: AtomicBool,
 }
@@ -75,12 +75,12 @@ impl Runtime {
         let panel = main_panel(app)?;
         let db = Library::new(Storage::open(&root.join("history.sqlite3"))?)?;
         let prefs = &db.config.prefs;
-        let acrylic = platform::glass(&panel);
+        let mut frames = crate::panel::Layout::default();
+        let acrylic = frames.place(&panel, None, prefs.size)?;
         let error = platform::privacy(&panel, prefs.screen)
             .err()
             .map(|e| e.to_string())
             .unwrap_or_default();
-        platform::place_panel(&panel, None, prefs.size)?;
         let (listener, status, events) = Listener::start(prefs)?;
         let (lookup, requests) = mpsc::sync_channel(16);
         let started = db.config.started;
@@ -104,7 +104,7 @@ impl Runtime {
             transfers: Transfers::default(),
             held: AtomicUsize::new(0),
             busy: AtomicBool::new(false),
-            frames: Mutex::new(Vec::new()),
+            frames: Mutex::new(frames),
             lookup,
             syncing: AtomicBool::new(false),
         });
@@ -200,13 +200,25 @@ pub fn show_panel(app: &AppHandle, target: Option<Target>) -> Result<()> {
         s.closed_at = None;
         s.db.config.prefs.size
     };
-    runtime.frames.lock().unwrap().clear();
     // Within the main window Ctrl+V belongs to the search field or editor.
     runtime.listener.stack_keys(false)?;
-    platform::place_panel(&panel, target, size)?;
-    panel.show()?;
-    panel.set_focus()?;
-    panel.emit_to("main", "opened", ())?;
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let runtime = handle.state::<Runtime>();
+        let reveal = || -> Result<()> {
+            if runtime.session().closed_at.is_some() {
+                return Ok(());
+            }
+            runtime.frames.lock().unwrap().place(&panel, target, size)?;
+            panel.show()?;
+            panel.set_focus()?;
+            panel.emit_to("main", "opened", ())?;
+            Ok(())
+        };
+        if let Err(error) = reveal() {
+            remember(&handle, &error.to_string());
+        }
+    })?;
     Ok(())
 }
 pub fn hide_panel(app: &AppHandle) -> Result<()> {
@@ -222,6 +234,7 @@ pub fn hide_panel(app: &AppHandle) -> Result<()> {
         s.target = None;
         s.closed_at = Some(Instant::now());
     }
+    crate::web_preview::close(app);
     panel.hide()?;
     panel.emit_to("main", "closed", ())?;
     if !runtime.busy.load(Ordering::Acquire) && runtime.session().stack.active() {
@@ -320,6 +333,7 @@ fn enrich(app: &AppHandle, id: &str) -> Result<()> {
     Ok(())
 }
 pub fn lock_all(app: &AppHandle) {
+    crate::web_preview::close(app);
     let runtime = app.state::<Runtime>();
     let mut s = runtime.session();
     s.auth_epoch += 1;
@@ -397,6 +411,9 @@ pub fn update_prefs(app: &AppHandle, prefs: Prefs, start: bool, record: bool) ->
     result?;
     if old.updates != prefs.updates {
         crate::updates::policy_changed(app);
+    }
+    if !prefs.web_quick_look && old.web_quick_look {
+        crate::web_preview::close(app);
     }
     sync_stack(app)
 }
@@ -735,9 +752,11 @@ impl Runtime {
         }
         let mut db = Library::new(Storage::open(path)?)?;
         db.config.prefs.sound = false;
-        let acrylic = platform::glass(&panel);
-        platform::place_panel(&panel, None, 0)?;
-        app.manage(Self::offline(db, panel.hwnd()?.0 as isize, acrylic));
+        let mut frames = crate::panel::Layout::default();
+        let acrylic = frames.place(&panel, None, 0)?;
+        let mut isolated = Self::offline(db, panel.hwnd()?.0 as isize, acrylic);
+        isolated.frames = Mutex::new(frames);
+        app.manage(isolated);
         Ok(())
     }
 }

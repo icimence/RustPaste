@@ -9,6 +9,7 @@ pub mod source;
 
 pub mod windows;
 
+pub mod panel;
 pub mod platform;
 
 pub mod links;
@@ -24,3 +25,4 @@ pub mod commands;
 pub mod archive;
 pub mod sync;
 pub mod updates;
+pub mod web_preview;

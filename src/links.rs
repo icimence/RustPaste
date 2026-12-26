@@ -14,7 +14,7 @@ use std::{
 };
 use url::Url;
 
-fn public(ip: IpAddr) -> bool {
+pub(crate) fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
             let [a, b, _, _] = v.octets();

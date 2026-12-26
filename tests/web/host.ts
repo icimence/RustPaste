@@ -49,6 +49,7 @@ export async function load(
         plain: false,
         screen: true,
         previews: false,
+        webQuickLook: true,
         ocr: true,
         confidential: true,
         transient: true,
@@ -103,7 +104,7 @@ export async function load(
         listener: true,
         shortcut: true,
         stackShortcut: true,
-        version: "1.0.0",
+        version: "1.0.1",
         error: "",
       };
       let rows: Entry[] = [];
@@ -184,6 +185,12 @@ export async function load(
         return source.call(this);
       };
       let undo: Entry[][] = [];
+      globals.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+        unregisterListener: (event: string, eventId: number) => {
+          if (listeners.get(event) === eventId) listeners.delete(event);
+          callbacks.delete(eventId);
+        },
+      };
       globals.__TAURI_INTERNALS__ = {
         transformCallback: (fn: Function) => {
           const id = ++call;
@@ -191,15 +198,18 @@ export async function load(
           return id;
         },
         invoke: async (name: string, args: any = {}) => {
+          if (name === "plugin:event|unlisten") return;
           if (name === "plugin:event|listen") {
             listeners.set(args.event, args.handler);
             return args.handler;
           }
           if (name === "frame") {
             globals.testHost.frames = args.rects;
-            return;
+            globals.testHost.web = args.web;
+            return true;
           }
           log.push({ name, args });
+          if (name === "scroll_web_page") return;
           if (name === "update_status")
             return { phase: "idle", version: "", checkedAt: 0, progress: 0, portable: false };
           if (name === "update_action") return;

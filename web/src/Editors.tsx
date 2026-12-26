@@ -40,6 +40,7 @@ import { countText, colorCode, ink, names, defaultBoardColor, clamp } from "./do
 import { cleanRich } from "./content";
 import { BodyText, Picture } from "./Clips";
 import { Settings, VaultDialog } from "./Settings";
+import { WebPage } from "./WebPage";
 import type { Dialog, Entry } from "./types";
 
 function BoardDialog({ id, ids }: { id?: string; ids?: string[] }) {
@@ -154,7 +155,7 @@ function Bubble({ id, children, mode }: { id: string; children: ReactNode; mode:
     const y = r?.top ?? (shelf?.top ?? innerHeight) + 44;
     return {
       left: clamp(r ? r.left + r.width / 2 : innerWidth / 2, 15, innerWidth - 15),
-      top: Math.max(Math.min(402, innerHeight - 28), y),
+      top: clamp(y, 12, innerHeight - 12),
     };
   };
   const [pos, place] = useState(spot);
@@ -188,7 +189,7 @@ function Bubble({ id, children, mode }: { id: string; children: ReactNode; mode:
           aria-label={app.t("当前记录", "Current clip")}
         />
       </PopoverTrigger>
-      <PopoverContent className={"entry-bubble max-w-none p-0 " + mode + "-bubble"}>
+      <PopoverContent collisionPadding={12} className={"entry-bubble max-w-none p-0 " + mode + "-bubble"}>
         {children}
       </PopoverContent>
     </Popover>
@@ -394,6 +395,14 @@ function LocalFile({ item }: { item: Entry }) {
     </div>
   );
 }
+function linkHost(item: Entry) {
+  if (item.kind !== "link") return "";
+  try {
+    return new URL(item.text.trim()).hostname;
+  } catch {
+    return "";
+  }
+}
 function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) {
   const { data } = useModel();
   const [article, setArticle] = useState<Awaited<ReturnType<typeof bridge.readLink>>>();
@@ -401,8 +410,10 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
   const [reading, read] = useState(false);
   const [extracted, showText] = useState("");
   const t = app.t;
-  const header = item.title || names(t)[item.kind];
   const locked = app.boardById(item.board)?.locked;
+  const web = !locked && item.kind === "link" && data!.prefs.webQuickLook;
+  const host = linkHost(item);
+  const header = item.title || host || names(t)[item.kind];
   const readLink = async () => {
     if (article) {
       setArticle(undefined);
@@ -530,6 +541,8 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
               <p key={i}>{p}</p>
             ))}
           </article>
+        ) : web ? (
+          <WebPage id={item.id} host={host} />
         ) : item.kind === "text" ? (
           <div className="quick-text">
             <BodyText item={item} full />
@@ -559,7 +572,7 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
             onClick={() => run(readLink())}
           >
             {reading ? <Loader size={13} /> : <BookOpen size={13} />}
-            {article ? t("返回", "Back") : t("联网阅读", "Read online")}
+            {article ? t("返回", "Back") : t("阅读模式", "Reader")}
           </Button>
         )}
         {(item.kind === "link" || (item.kind === "file" && item.localFile && item.count === 1)) && (

@@ -53,6 +53,7 @@ fn run() -> anyhow::Result<()> {
             commands::detail,
             commands::file_view,
             commands::read_link,
+            rustpaste::web_preview::scroll_web_page,
             commands::picture,
             commands::change,
             commands::choose,
