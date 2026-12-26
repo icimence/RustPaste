@@ -73,6 +73,33 @@ pub fn detail(runtime: State<Runtime>, id: String) -> Reply<Item> {
         .map_err(message)
 }
 #[tauri::command]
+pub async fn read_link(runtime: State<'_, Runtime>, id: String) -> Reply<crate::links::Article> {
+    let item = runtime.session().db.get(&id).map_err(message)?.clone();
+    if item.kind != Kind::Link {
+        return Err("请选择链接".into());
+    }
+    // Only user-triggered. A separate blocking task keeps outbound requests
+    // off both the WebView and Tauri's async executor.
+    let result = tauri::async_runtime::spawn_blocking(move || crate::links::read(&item.text))
+        .await
+        .map_err(|_| "无法读取网页".to_owned())?
+        .map_err(|_| "网页暂时无法读取，请在浏览器打开".to_owned())?;
+    runtime.session().db.get(&id).map_err(message)?;
+    Ok(result)
+}
+#[tauri::command]
+pub async fn file_view(
+    runtime: State<'_, Runtime>,
+    id: String,
+    page: u32,
+) -> Reply<Option<crate::fileview::View>> {
+    let item = runtime.session().db.get(&id).map_err(message)?.clone();
+    let result = crate::fileview::read(&item, page).map_err(message)?;
+    // A request can finish after a privacy lock or an erase.
+    runtime.session().db.get(&id).map_err(message)?;
+    Ok(result)
+}
+#[tauri::command]
 pub async fn picture(
     runtime: State<'_, Runtime>,
     id: String,

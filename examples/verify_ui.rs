@@ -72,6 +72,7 @@ fn main() -> anyhow::Result<()> {
             commands::change,
             commands::startup_error,
             commands::preferences,
+            rustpaste::updates::update_status,
             ocr_check,
             restart,
             ready,

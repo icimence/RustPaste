@@ -309,7 +309,7 @@ pub struct Listener {
     controls: Sender<Control>,
 }
 impl Listener {
-    #[cfg(feature = "ui-verification")]
+    #[cfg(any(test, feature = "ui-verification"))]
     pub(crate) fn isolated() -> Self {
         Self {
             window: 0,

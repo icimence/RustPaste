@@ -28,6 +28,13 @@ export const bridge = {
   browse: (q: Query) => invoke<Page>("browse", { q }),
   cards: (ids: string[]) => invoke<Entry[]>("cards", { ids }),
   detail: (id: string) => invoke<Entry>("detail", { id }),
+  readLink: (id: string) =>
+    invoke<{ title: string; host: string; paragraphs: string[] }>("read_link", { id }),
+  fileView: (id: string, page: number) =>
+    invoke<{ pages: number; text: string; image: string; truncated: boolean } | null>("file_view", {
+      id,
+      page,
+    }),
   picture: (id: string, full = false) => invoke<ArrayBuffer>("picture", { id, full }),
   change: (action: Change) => invoke<{ focus: string; board: string }>("change", { action }),
   choose: (ids: string[], paste: boolean, plain: boolean, asFile: boolean) =>

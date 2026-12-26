@@ -117,6 +117,7 @@ fn transfer_patch(
             continue;
         }
         let mut item = (**row).clone();
+        item.local_file = false;
         if scope.is_some_and(|c| !c.board.is_empty()) {
             item.history = old.is_some_and(|v| v.history);
         }
@@ -444,7 +445,7 @@ pub struct FileAction {
     pub password: String,
     pub editable: bool,
 }
-fn start(runtime: &Runtime) -> Result<Busy<'_>> {
+pub(crate) fn start(runtime: &Runtime) -> Result<Busy<'_>> {
     ensure!(
         !runtime.syncing.swap(true, Ordering::AcqRel),
         "另一个同步操作正在运行"
@@ -601,6 +602,67 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
+    }
+    #[test]
+    fn private_folder_two_way_changes_delete_and_reconnect() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let a = Runtime::offline(library(), 0, false);
+        let b = Runtime::offline(library(), 0, false);
+        let first = add(&mut a.session().db, "设备一");
+        let second = add(&mut b.session().db, "设备二");
+        let pass = "two-way testing only";
+        let id = make_channel(&a, temp.path(), "", pass, true)?;
+        let path = PathBuf::from(&a.session().db.config.connections[0].path).join(INVITE);
+        join(&b, &path, pass, true)?;
+        cycle(&a, &id)?;
+        assert_eq!(a.session().db.get(&second)?.text, "设备二");
+        assert_eq!(b.session().db.get(&first)?.text, "设备一");
+        b.session().db.change(Action {
+            op: "save".into(),
+            id: first.clone(),
+            text: "修改".into(),
+            ..Default::default()
+        })?;
+        cycle(&b, &id)?;
+        cycle(&a, &id)?;
+        assert_eq!(a.session().db.get(&first)?.text, "修改");
+        a.session().db.change(Action {
+            op: "remove".into(),
+            ids: vec![second.clone()],
+            ..Default::default()
+        })?;
+        cycle(&a, &id)?;
+        cycle(&b, &id)?;
+        assert!(!b.session().db.items.contains_key(&second));
+        disconnect(&mut b.session().db, &id)?;
+        assert!(b.session().db.config.connections.is_empty());
+        join(&b, &path, pass, true)?;
+        assert!(!b.session().db.items.contains_key(&second));
+        Ok(())
+    }
+    #[test]
+    fn file_records_never_export_local_permission_or_file_thumbnails() -> Result<()> {
+        let mut db = library();
+        let mut item = Item::new(Kind::File, r"C:\Reports\image.png".into());
+        item.local_file = true;
+        item.has_image = true;
+        let id = db.record(Capture {
+            item,
+            data: Payload {
+                thumb: vec![1, 2, 3],
+                ..Default::default()
+            },
+            source: Source {
+                label: "Explorer".into(),
+                color: "#3399ff".into(),
+                icon: String::new(),
+            },
+        })?;
+        let out = Index::collect(&db, None);
+        let exported = &out.entries[&id];
+        assert!(!exported.local_file && !exported.has_image && exported.payload.is_empty());
+        assert!(db.get(&id)?.local_file);
+        Ok(())
     }
     #[test]
     fn backup_roundtrip_and_additive_restore_exclude_locked_rows() -> Result<()> {

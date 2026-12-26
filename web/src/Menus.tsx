@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 import { toast } from "@/components/motion/animated-toast-stack";
 import { app, run, useModel } from "./controller";
+import { useUpdateHint } from "./updates";
 import { bridge } from "./bridge";
 import { BoardMark, Button, Colors, IconButton, TagIcon } from "./Kit";
 import { isPlain, keyLabel, options, sameTag } from "./domain";
@@ -154,7 +155,8 @@ function Items({ id }: { id: string }) {
   const showBoard = one && !!board && (query.search || query.board !== item.board);
   const showHistory = one && item.history && (query.search || !!query.board);
   const direct = data.target && data.prefs.direct;
-  const open = one && ["link", "file"].includes(item.kind);
+  const open =
+    one && (item.kind === "link" || (item.kind === "file" && item.localFile && item.count === 1));
   const readOnly = !!board && data.connections.some((c) => c.board === board.id && !c.writable && !c.owner);
   return (
     <>
@@ -349,7 +351,7 @@ function BoardActions({ board }: { board?: Board }) {
     </>
   );
 }
-type Popup = { x: number; y: number; type: "item" | "board"; id: string };
+type Popup = { x: number; y: number; type: "item" | "board" | "pause"; id: string };
 export function contextAt(
   e: { clientX: number; clientY: number; preventDefault(): void },
   type: Popup["type"],
@@ -394,7 +396,13 @@ export function ContextPopup() {
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="popup-menu" sideOffset={0}>
-        {at.type === "item" ? <Items id={at.id} /> : <BoardActions board={app.boardById(at.id)} />}
+        {at.type === "pause" ? (
+          <PauseItems />
+        ) : at.type === "item" ? (
+          <Items id={at.id} />
+        ) : (
+          <BoardActions board={app.boardById(at.id)} />
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -421,17 +429,34 @@ export function PauseItems() {
 }
 export function MoreMenu() {
   const { data } = useModel();
+  const update = useUpdateHint();
   if (!data) return null;
   const t = app.t;
   return (
     <DropdownMenu sound>
       <DropdownMenuTrigger>
-        <IconButton id="more" label={t("更多", "More")} sound={false} tip={false}>
+        <IconButton
+          id="more"
+          className={update ? "has-update" : ""}
+          label={t("更多", "More")}
+          sound={false}
+          tip={false}
+        >
           <MoreHorizontal />
         </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="popup-menu" align="end">
         <DropdownMenuLabel className="menu-heading">RustPaste</DropdownMenuLabel>
+        {update && (
+          <>
+            <Action
+              icon={FileDown}
+              label={t("发现新版本 ", "New version ") + update}
+              action={() => app.settings("about")}
+            />
+            <Separator />
+          </>
+        )}
         <Action
           icon={SquarePen}
           label={t("新建文本", "New Text Item")}

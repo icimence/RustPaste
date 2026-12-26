@@ -216,6 +216,7 @@ impl Incoming {
         let mut item = match self.value {
             Raw::Files(paths) => {
                 let mut item = Item::new(Kind::File, paths.join("\r\n"));
+                item.local_file = true;
                 let _ = media::file_preview(&mut item, &mut data);
                 item
             }
@@ -371,10 +372,16 @@ impl Output {
         })
     }
     pub fn private(&mut self) {
-        self.formats.push((format(EXCLUDE), vec![1, 0, 0, 0]));
-        self.formats.push((format(HISTORY), vec![0; 4]));
+        // Publish privacy markers before the content, even if the OS rejects
+        // a later clipboard format.
+        self.formats.insert(0, (format(HISTORY), vec![0; 4]));
+        self.formats.insert(0, (format(EXCLUDE), vec![1, 0, 0, 0]));
     }
     pub fn write(self, panel: isize) -> Result<u32> {
+        self.write_when(panel, || true)?
+            .ok_or_else(|| anyhow!("剪贴板已变化"))
+    }
+    fn write_when(self, panel: isize, allowed: impl FnOnce() -> bool) -> Result<Option<u32>> {
         ensure!(panel != 0 && !self.formats.is_empty(), "没有可粘贴的内容");
         let mut blocks = Vec::with_capacity(self.formats.len());
         for (id, data) in self.formats {
@@ -382,6 +389,9 @@ impl Output {
             blocks.push((id, Block::create(&data)?));
         }
         let _open = Open::acquire(panel as HWND).ok_or_else(|| anyhow!("剪贴板正忙，请重试"))?;
+        if !allowed() {
+            return Ok(None);
+        }
         unsafe {
             ensure!(EmptyClipboard() != 0, "无法更新剪贴板");
             for (id, mut block) in blocks {
@@ -392,12 +402,138 @@ impl Output {
                 block.0 = ptr::null_mut();
             }
         }
-        Ok(sequence())
+        Ok(Some(sequence()))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn allocated_format_blocks_roundtrip_without_the_system_clipboard() -> Result<()> {
+        let html = "<b>工作</b> 🦀";
+        let text = "工作 🦀";
+        let mut payload = Output::rich(text, html_format(html), br"{\rtf1\ansi Test}".to_vec())?;
+        payload.private();
+        assert_eq!(payload.formats[0].0, format(EXCLUDE));
+        assert_eq!(payload.formats[1].0, format(HISTORY));
+        for (id, data) in payload.formats {
+            let chunk = Block::create(&data)?;
+            unsafe {
+                let ptr = GlobalLock(chunk.0).cast::<u8>();
+                assert!(!ptr.is_null());
+                let slice = slice::from_raw_parts(ptr, data.len());
+                assert_eq!(slice, &data);
+                if id == TEXT {
+                    assert_eq!(decode(slice).as_deref(), Some(text));
+                }
+                if id == format(HTML) {
+                    assert_eq!(fragment(slice).as_deref(), Some(html));
+                }
+                GlobalUnlock(chunk.0);
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "desktop-only test, publishes synthetic text only when the clipboard is empty"]
+    fn windows_empty_clipboard_roundtrip() -> Result<()> {
+        use windows_sys::{
+            core::w,
+            Win32::{
+                Foundation::{GetLastError, SetLastError},
+                UI::WindowsAndMessaging::*,
+            },
+        };
+        struct Destination(HWND, bool);
+        impl Drop for Destination {
+            fn drop(&mut self) {
+                if self.0.is_null() {
+                    return;
+                }
+                unsafe {
+                    if let Some(_held) = self.1.then(|| Open::acquire(self.0)).flatten() {
+                        if GetClipboardOwner() == self.0 {
+                            EmptyClipboard();
+                        }
+                    }
+                    RemoveClipboardFormatListener(self.0);
+                    DestroyWindow(self.0);
+                }
+            }
+        }
+        let mut window = Destination(
+            unsafe {
+                CreateWindowExW(
+                    0,
+                    w!("STATIC"),
+                    ptr::null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                )
+            },
+            false,
+        );
+        ensure!(!window.0.is_null(), "No Win32 message window");
+        ensure!(
+            unsafe { AddClipboardFormatListener(window.0) } != 0,
+            "No clipboard notifications"
+        );
+        let expected = "RustPaste · clipboard check 🦀";
+        let mut payload = Output::rich(expected, html_format("<b>RustPaste</b>"), Vec::new())?;
+        payload.private();
+        // Never inspect or replace user data. Count and decide only while
+        // holding the clipboard lock. Leave a concurrent copy intact.
+        let Some(seq) = payload.write_when(window.0 as isize, || unsafe {
+            SetLastError(0);
+            window.1 = CountClipboardFormats() == 0 && GetLastError() == 0;
+            window.1
+        })?
+        else {
+            println!("SKIPPED: the clipboard was not empty. No contents read or written.");
+            return Ok(());
+        };
+        let mut msg = MSG::default();
+        for _ in 0..24 {
+            if unsafe {
+                PeekMessageW(
+                    &mut msg,
+                    window.0,
+                    WM_CLIPBOARDUPDATE,
+                    WM_CLIPBOARDUPDATE,
+                    PM_REMOVE,
+                )
+            } != 0
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(4));
+        }
+        ensure!(msg.message == WM_CLIPBOARDUPDATE, "No change notification");
+        let guard = Open::acquire(ptr::null_mut()).ok_or_else(|| anyhow!("Busy"))?;
+        ensure!(
+            unsafe { GetClipboardOwner() } == window.0,
+            "Clipboard changed, aborting"
+        );
+        ensure!(
+            sequence() == seq,
+            "Unexpected sequence number after closing the clipboard"
+        );
+        ensure!(guard.excluded(&Prefs::default()), "Missing privacy marker");
+        let result = guard.bytes(TEXT, 4096).and_then(|v| decode(&v));
+        ensure!(
+            result.as_deref() == Some(expected),
+            "Synthetic text did not round trip"
+        );
+        println!("PASS: Windows notification, sequence, exclusion and Unicode transfer");
+        Ok(())
+    }
     #[test]
     fn unicode_and_malformed_buffers() {
         let bytes: Vec<_> = "中🦀\r\n\0extra"

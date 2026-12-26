@@ -657,15 +657,20 @@ body .drop-shadow-2xl:has(.os-dialog) {
   flex: 1;
   min-width: 0;
 }
+.entry-bubble:has(.color-studio) {
+  width: min(344px, calc(100vw - 32px));
+}
 .color-studio {
   display: grid;
+  max-width: none;
+  width: 100%;
   gap: 12px;
   padding: 12px;
   background: var(--card);
   border-radius: 14px;
 }
-.color-studio > [role="slider"] {
-  height: min(220px, 38vh);
+.color-studio > div:first-child {
+  height: min(191px, 32vh);
 }
 
 .stack-window {
@@ -880,4 +885,121 @@ body .drop-shadow-2xl:has(.os-dialog) {
   .format-row {
     gap: 0;
   }
+}
+
+.file-text {
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+  font: 13px/1.48 var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.document-view {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--soft);
+}
+.document-view img {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  object-fit: contain;
+}
+.document-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.entry-bubble:has(.document-view) {
+  width: min(580px, calc(100vw - 28px));
+}
+.entry-bubble .quick-content.file:has(.document-view) {
+  height: min(475px, calc(100vh - 150px));
+  max-height: initial;
+}
+
+.pin-choices {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px 1px 8px;
+  scrollbar-width: thin;
+}
+.pin-choices button {
+  gap: 6px;
+  padding: 0 9px;
+}
+.reading-view {
+  height: 100%;
+  width: 100%;
+  padding: 19px 22px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  user-select: text;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.reading-view small {
+  color: var(--secondary);
+}
+.reading-view h3 {
+  font-size: 19px;
+  line-height: 1.36;
+  margin-top: 5px;
+  font-weight: 620;
+}
+.reading-view p {
+  margin-top: 0.85em;
+  font-size: 14.5px;
+}
+
+#more.has-update {
+  position: relative;
+}
+#more.has-update::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 100%;
+  pointer-events: none;
+}
+.about {
+  max-width: 100%;
+  width: 100%;
+  gap: 9px;
+}
+.about .brand {
+  width: 71px;
+  height: 71px;
+}
+.about .update-panel {
+  width: 100%;
+  text-align: left;
+  margin: 9px 0;
+}
+.update-panel .setting-row {
+  min-height: 62px;
+}
+.update-panel .row-copy p {
+  font-variant-numeric: tabular-nums;
+}
+.about .licenses {
+  padding-top: 6px;
+  border-top: 0;
 }

@@ -412,6 +412,10 @@ class ClipboardController {
   }
   async openItem(item?: Entry) {
     if (!item || !["link", "file"].includes(item.kind)) return;
+    if (item.kind === "file" && (!item.localFile || item.count !== 1)) {
+      toast.info(this.t("请选择单个本地文件", "Choose a single file from this device"));
+      return;
+    }
     this.show({
       kind: "prompt",
       label: this.t("用默认应用打开？", "Open with the default app?"),
@@ -480,7 +484,7 @@ class ClipboardController {
   async queue(action: StackChange) {
     await bridge.editStack(action);
     if (action.op === "remove") cue("delete");
-    else if (action.op === "move") cue("drop");
+    else if (action.op === "move" || action.op === "order") cue("drop");
     else if (action.op === "close") cue("close");
     else cue("snap");
   }

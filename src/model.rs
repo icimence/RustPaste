@@ -42,6 +42,7 @@ pub struct Prefs {
     pub sound: bool,
     pub volume: u8,
     pub capture_sound: bool,
+    pub updates: String,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -79,12 +80,17 @@ impl Default for Prefs {
             sound: true,
             volume: 26,
             capture_sound: false,
+            updates: "auto".into(),
         }
     }
 }
 impl Prefs {
     pub fn validate(&self) -> Result<()> {
         ensure!(self.volume <= 100, "音量应在 0 到 100 之间");
+        ensure!(
+            matches!(self.updates.as_str(), "auto" | "notify" | "manual"),
+            "无效的更新偏好"
+        );
         ensure!(
             matches!(self.keep, 0 | 1 | 7 | 30 | 365),
             "请选择有效的历史保留期限"
@@ -301,6 +307,7 @@ pub struct Item {
     pub width: u32,
     pub height: u32,
     pub folder: bool,
+    pub local_file: bool,
     pub has_image: bool,
     pub payload: String,
     pub digest: Vec<u8>,

@@ -116,9 +116,73 @@ pub fn metadata(link: &str) -> Result<(String, Vec<u8>)> {
         .unwrap_or_default();
     Ok((title, thumb))
 }
+
+#[derive(serde::Serialize)]
+pub struct Article {
+    pub title: String,
+    pub paragraphs: Vec<String>,
+    pub host: String,
+}
+
+fn article(markup: &str, url: &Url) -> Article {
+    let dom = Document::from(markup);
+    dom.select("script,style,noscript,iframe,nav,footer,form,aside,template,svg")
+        .remove();
+    let title = dom
+        .select_single("title")
+        .text()
+        .trim()
+        .chars()
+        .take(220)
+        .collect();
+    let mut paragraphs = Vec::<String>::new();
+    for selector in [
+        "article p,article h2,article h3",
+        "main p,main h2,main h3",
+        "p",
+    ] {
+        for block in dom.select(selector).iter().take(96) {
+            let plain = block
+                .text()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !plain.is_empty() {
+                paragraphs.push(plain.chars().take(2800).collect());
+            }
+        }
+        if !paragraphs.is_empty() {
+            break;
+        }
+    }
+    Article {
+        title,
+        paragraphs,
+        host: url.host_str().unwrap_or_default().to_string(),
+    }
+}
+pub fn read(link: &str) -> Result<Article> {
+    let (url, response) = request(Url::parse(link.trim())?)?;
+    let mut bytes = Vec::new();
+    response.take(1024 * 1024).read_to_end(&mut bytes)?;
+    let value = article(&String::from_utf8_lossy(&bytes), &url);
+    ensure!(
+        !value.paragraphs.is_empty(),
+        "此网页没有可直接阅读的正文，请使用浏览器打开"
+    );
+    Ok(value)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reader_returns_inert_text_only() {
+        let url = Url::parse("https://example.org/article").unwrap();
+        let result=article("<nav><p>Nav</p></nav><title>Title</title><article><p>Go <i>now</i><script>alert(1)</script></p></article><footer><p>End</p></footer>",&url);
+        assert_eq!(result.title, "Title");
+        assert_eq!(result.paragraphs, ["Go now"]);
+        assert_eq!(result.host, "example.org");
+    }
     #[test]
     fn extracts_link_card_without_running_web_content() {
         let base = Url::parse("https://example.com/page").unwrap();

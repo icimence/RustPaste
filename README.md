@@ -6,7 +6,15 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 
 ## 安装与首次启动
 
-运行安装包，按提示为当前用户安装。也可以直接启动独立的 RustPaste.exe。需要 Windows x64 和 WebView2 运行时。
+从 [GitHub Releases](https://github.com/icimence/RustPaste/releases/latest) 下载 Windows x64 正式版。需要 WebView2 运行时。
+
+| 下载 | 适用场景 |
+| --- | --- |
+| [RustPaste-Setup-x64.exe](https://github.com/icimence/RustPaste/releases/latest/download/RustPaste-Setup-x64.exe) | 按引导安装到当前用户账户，适合日常使用 |
+| [RustPaste.exe](https://github.com/icimence/RustPaste/releases/latest/download/RustPaste.exe) | 放到自己可写的目录后直接运行，免安装。资料库存放在当前账户的本机应用数据目录 |
+| [SHA256SUMS](https://github.com/icimence/RustPaste/releases/latest/download/SHA256SUMS) | 在下载目录运行 `Get-FileHash .\RustPaste.exe -Algorithm SHA256`，安装包请替换为对应文件名 |
+
+两个程序都没有 Windows Authenticode 代码签名，系统可能显示“未知发布者”。下载后可以对照同一版本的 SHA-256。应用内更新另有独立签名验证。
 
 首次启动选好历史保留期限。点击“开始记录”后，只收集之后发生的复制操作。选择“暂不记录”会打开暂停的空资料库。没有内置历史或预设收藏板。再次启动恢复之前的设置、记录和收藏板。
 
@@ -14,6 +22,7 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 - 拖动顶边调整高度。缩小到一定高度会进入紧凑模式，双击顶边恢复默认高度。
 - “设置 → 声音”可以调节应用内音量或静音。按键、菜单、拖放和收藏操作使用本地合成的短音效。后台复制提示音单独设置，默认关闭。
 - 直接键入搜索，按 Ctrl + F 展开全部筛选条件。不同类别取交集，同一类别可选择多个值。第一次回车进入结果区，再次回车粘贴。Ctrl + G 返回记录所在位置。
+- 按空格快速查看当前记录。可浏览本机单个 PDF 的页面、查看常用文本文件、固定到收藏板，也可以编辑文字、调整颜色或旋转图像。网页正文只在点击“联网阅读”时请求。
 - 点击工具栏的 **+** 创建收藏板，选择颜色并输入名称。可以拖动卡片到收藏板，或右键多选的卡片批量固定。拖动调整板或板内记录顺序。
 - 正常固定会保留历史归属，每条记录同时最多属于一个收藏板。清空历史不会删除固定内容。删除收藏板会移除仅在这个板内的条目。
 - 普通回贴会替换系统剪贴板。只有确认目标窗口后才尝试发送粘贴按键。若当前应用不响应，可手动按 Ctrl + V。某些应用有不同的粘贴按键或权限要求。
@@ -38,7 +47,16 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 | Ctrl + F、Tab、Ctrl + G | 搜索和筛选、切换结果区、定位原记录 |
 | Ctrl + Shift + N、Ctrl + ← / → | 新建收藏板、切换收藏板 |
 | Ctrl + Shift + L | 立即锁定收藏板 |
-| Ctrl + T、Ctrl + 逗号、Ctrl + Q | 暂停或恢复、设置、退出 |
+| Ctrl + T、Ctrl + 逗号、Ctrl + Q | 选择暂停时长或恢复、设置、退出 |
+
+## 软件更新
+
+首次设置和“设置 → 关于”都可以选择更新方式。
+
+- **自动下载**为默认值。完成首次设置且启动满一分钟后才会检查 GitHub 稳定版。通常每天检查一次，有新版时后台下载。验证通过后，在更多菜单显示一个小圆点。
+- **仅检查**会在发现新版本时显示小圆点，点击“下载更新”后才下载。**手动**只在主动点击“检查更新”时查询。
+- 连接失败时仅在“关于”页显示一行状态，不弹窗、不播放音效、不抢焦点。自动模式下约六小时后再试。更新请求不携带剪贴板内容、文件路径或同步口令。
+- 点击“安装并重启”后才应用更新。安装版继续使用安装包，独立版原位替换。程序会在安装前重新验证文件签名、版本和文件名。粘贴或同步进行中、粘贴栈未清空时请稍后重试。
 
 ## 粘贴栈
 
@@ -51,7 +69,7 @@ Windows 桌面剪贴板管理器。用全局快捷键打开屏幕底部的历史
 - 本机资料库位于 `%LOCALAPPDATA%\dev.rustpaste.desktop\history.sqlite3`。内容经加密后交给 SQLite。资料库密钥由当前 Windows 账户的 [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 保护。换机请使用应用内的加密备份。
 - 默认保留 30 天。可改为 1 天、1 周、1 个月、1 年或永久。退出应用不删除记录。系统剪贴板历史受 Windows 自身设置控制。
 - 默认忽略常用密码管理器及带有排除标记的内容。有些应用不会标记密码和验证码。处理敏感信息前请暂停或将相应的应用程序加入排除列表。
-- 链接预览默认关闭。开启后可访问公开 HTTPS 页面获取标题和缩略图，可能触发一次性链接或网站统计。图像文字识别使用设备上的 Windows OCR 语言组件。
+- 链接预览默认关闭。开启后可访问公开 HTTPS 页面获取标题和缩略图。“联网阅读”独立于该选项。访问链接可能触发一次性链接或网站统计。图像文字识别使用设备上的 Windows OCR 语言组件。
 - 锁定收藏板使用 Windows Hello 身份验证。锁定内容不会进入搜索、普通历史、同步或备份。离开面板三分钟、系统锁屏或睡眠后重新锁定。此功能和 Windows 捕获保护不能防御已控制当前用户账户的程序。
 - 文件保存路径，复制图像文件和复制图像像素有不同结果。原文件移动或删除后可能无法再打开。将图像作为文件粘贴会创建临时 PNG，请在退出 RustPaste 前完成粘贴。
 
@@ -76,10 +94,10 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-运行 `bun run build` 构建应用与 NSIS 安装包。只需要可执行文件时，先运行 `bun run build:web`，再运行 `cargo build --release --locked`。
+运行 `bun run build` 构建应用与 NSIS 安装包。只需要可执行文件时，先运行 `bun run build:web`，再运行 `cargo build --release --locked`。本地构建不需要发布密钥。分发自己的版本前，请按[发布说明](docs/RELEASING.md)配置自己的更新源和公钥。
 
 ## 开源许可
 
 RustPaste 采用 [MIT 许可](LICENSE)。[beUI 组件源代码](web/beui/README.md) 保留 [上游 MIT 许可](web/beui/LICENSE)。前端依赖许可可在应用“设置 → 关于”或 [NOTICE](web/NOTICE.txt) 中查看。
 
-[官网交互对照](docs/REFERENCE.md) · [测试与兼容性](docs/VERIFICATION.md)
+[官网交互对照](docs/REFERENCE.md) · [测试与兼容性](docs/VERIFICATION.md) · [发布与验证](docs/RELEASING.md)

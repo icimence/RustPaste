@@ -68,7 +68,7 @@ pub fn file_preview(item: &mut Item, data: &mut Payload) -> Result<()> {
         return Ok(());
     }
     let file = Path::new(&item.text);
-    if !is_local(file) {
+    if !safe_preview(file) {
         return Ok(());
     }
     let ext = file
@@ -94,6 +94,51 @@ pub fn is_local(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
         && path.is_absolute()
+}
+pub fn safe_preview(path: &Path) -> bool {
+    use std::{
+        os::windows::fs::MetadataExt,
+        path::{Component, Prefix},
+    };
+    use windows_sys::Win32::{
+        Storage::FileSystem::{
+            GetDriveTypeW, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+            FILE_ATTRIBUTE_REPARSE_POINT,
+        },
+        System::WindowsProgramming::{DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOVABLE},
+    };
+    if !is_local(path) {
+        return false;
+    }
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return false;
+    };
+    let root = [letter as u16, 58, 92, 0];
+    if !matches!(
+        unsafe { GetDriveTypeW(root.as_ptr()) },
+        DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_RAMDISK
+    ) {
+        return false;
+    }
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return false;
+    }
+    path.ancestors()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .all(|p| {
+            p.symlink_metadata().is_ok_and(|m| {
+                m.file_attributes()
+                    & (FILE_ATTRIBUTE_OFFLINE
+                        | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+                        | FILE_ATTRIBUTE_REPARSE_POINT)
+                    == 0
+            })
+        })
 }
 pub fn to_dib(image: &DynamicImage) -> Result<Vec<u8>> {
     // CF_DIB uses a BITMAPINFOHEADER, no leading BITMAPFILEHEADER. Composite

@@ -564,7 +564,11 @@ impl Library {
         for (channel, id) in lost {
             let cfg = p.config.get_or_insert_with(|| self.config.clone());
             if let Some(c) = cfg.connections.iter_mut().find(|c| c.id == channel) {
-                c.removed.entry(id).or_insert_with(now);
+                let timestamp = now();
+                c.removed
+                    .entry(id)
+                    .and_modify(|t| *t = (*t).max(timestamp))
+                    .or_insert(timestamp);
             }
         }
     }

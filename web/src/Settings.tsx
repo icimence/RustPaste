@@ -31,6 +31,7 @@ import { MuteToggle } from "@/components/motion/mute-toggle";
 import { EASE_OUT, SPRING_PRESS } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 import { app, report, run, useModel } from "./controller";
+import { requestUpdate, useUpdate } from "./updates";
 import notices from "../NOTICE.txt?raw";
 import { bridge } from "./bridge";
 import { cue } from "./audio";
@@ -61,16 +62,39 @@ const durations = (t: Translate) =>
     [0, t("永久", "Forever")],
   ] as const;
 
+function UpdateMode({
+  value,
+  onChange,
+}: {
+  value: Prefs["updates"];
+  onChange: (value: Prefs["updates"]) => void | Promise<void>;
+}) {
+  const t = app.t;
+  return (
+    <Choice
+      label={t("自动更新", "Automatic updates")}
+      value={value}
+      values={[
+        ["auto", t("自动下载", "Auto-download")],
+        ["notify", t("仅检查", "Check only")],
+        ["manual", t("手动", "Manual")],
+      ]}
+      onChange={onChange}
+    />
+  );
+}
+
 export function Welcome() {
   const { data } = useModel();
   const t = app.t;
   const [keep, setKeep] = useState(data!.prefs.keep);
+  const [updates, setUpdates] = useState(data!.prefs.updates);
   const [saving, setSaving] = useState(false);
   const finish = async (record: boolean) => {
     if (saving) return;
     setSaving(true);
     try {
-      await app.configure({ keep }, record);
+      await app.configure({ keep, updates }, record);
     } finally {
       setSaving(false);
     }
@@ -127,6 +151,9 @@ export function Welcome() {
             values={durations(t)}
             onChange={setKeep}
           />
+        </Row>
+        <Row title={t("从 GitHub 更新", "Updates from GitHub")} icon={RefreshCcw}>
+          <UpdateMode value={updates} onChange={setUpdates} />
         </Row>
       </Group>
       <p className="small-print">
@@ -840,6 +867,75 @@ export function VaultDialog({ operation: op, board }: { operation: VaultOp; boar
     </Modal>
   );
 }
+function UpdatePanel() {
+  const t = app.t;
+  const update = useUpdate();
+  const { phase, version, progress, checkedAt } = update;
+  const mode = app.prefs.updates;
+  const busy = ["checking", "downloading", "installing"].includes(phase);
+  const ready = phase === "ready" || phase === "installBlocked" || phase === "installFailed";
+  const action = ready ? "install" : phase === "available" ? "download" : "check";
+  const label = busy
+    ? phase === "checking"
+      ? t("检查中", "Checking")
+      : phase === "installing"
+        ? t("正在安装", "Installing")
+        : t("下载中", "Downloading")
+    : ready
+      ? t("安装并重启", "Install & restart")
+      : phase === "available"
+        ? t("下载更新", "Download")
+        : t("检查更新", "Check now");
+  const detail = {
+    idle:
+      mode === "manual"
+        ? t("仅在你点击检查时连接 GitHub。", "Only check GitHub on request.")
+        : t("从 GitHub 检查稳定版。", "Checks stable releases on GitHub."),
+    checking: t("正在连接 GitHub…", "Checking GitHub…"),
+    current:
+      t("已是最新版本", "Up to date") +
+      (checkedAt
+        ? " · " + new Date(checkedAt).toLocaleDateString(app.prefs.lang === "zh" ? "zh-CN" : "en-US")
+        : ""),
+    available: t("有新版本 ", "New version ") + version,
+    downloading: t("正在后台下载 ", "Downloading ") + version + (progress ? " · " + progress + "%" : ""),
+    ready: t("已验证版本 ", "Verified version ") + version,
+    offline:
+      t("暂时无法检查或下载更新。", "Could not reach GitHub.") +
+      (mode === "manual" ? "" : t("稍后自动重试。", " Retrying later.")),
+    rejected: t("更新验证未通过，已保留当前版本。", "Update verification failed. Current version kept."),
+    installBlocked: t(
+      "请先完成粘贴或同步，关闭粘贴栈后再试。",
+      "Finish pasting or syncing and close the stack first.",
+    ),
+    installFailed: t("暂时无法安装，请稍后重试。", "Could not install. Try again later."),
+    installing: t("完成后会重新启动。", "Restarting after installation."),
+  }[phase];
+  return (
+    <Group className="update-panel">
+      <Row
+        title={t("软件更新", "Software update")}
+        description={<span data-testid="update-detail">{detail}</span>}
+      >
+        <Button
+          disabled={busy}
+          sound={false}
+          variant={ready || phase === "available" ? "primary" : "secondary"}
+          onClick={() => requestUpdate(action)}
+        >
+          {busy && <RefreshCcw size={14} className="motion-safe:animate-spin" />}
+          {label}
+        </Button>
+      </Row>
+      <Row
+        title={t("自动更新", "Automatic updates")}
+        description={t("安装前由你确认，不会自动重启。", "You decide when to install and restart.")}
+      >
+        <UpdateMode value={mode} onChange={(updates) => app.configure({ updates })} />
+      </Row>
+    </Group>
+  );
+}
 function About() {
   const t = app.t;
   const [open, setOpen] = useState(false);
@@ -859,16 +955,8 @@ function About() {
       <AnimatedBadge status="info" showIcon={false}>
         {app.get().data!.version} · Windows
       </AnimatedBadge>
-      <p>
-        {t(
-          "Windows 剪贴板历史、收藏板与粘贴栈。",
-          "Clipboard history, pinboards and a paste stack for Windows.",
-        )}
-      </p>
-      <p className="small-print">
-        {t("基于 Rust、Tauri 和 beUI 构建。", "Built with Rust, Tauri and beUI.")}
-      </p>
       <code>github.com/icimence/RustPaste</code>
+      <UpdatePanel />
       <div className="licenses">
         <strong>MIT License</strong>
         <p>

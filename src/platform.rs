@@ -165,9 +165,9 @@ pub fn launch_at_sign_in(enabled: bool) -> Result<()> {
     Ok(())
 }
 
-struct Apartment;
+pub(crate) struct Apartment;
 impl Apartment {
-    fn start() -> Result<Self> {
+    pub(crate) fn start() -> Result<Self> {
         unsafe {
             RoInitialize(RO_INIT_MULTITHREADED)?;
         }

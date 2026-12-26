@@ -92,7 +92,19 @@ function handle(e: KeyboardEvent): boolean {
       KeyC: () => run(app.choose(false)),
       KeyO: () => run(app.openItem(app.current)),
       KeyG: () => app.jump(),
-      KeyT: () => run(app.pause(data.recording ? -1 : 0)),
+      KeyT: () => {
+        if (!data.recording) {
+          run(app.pause(0));
+          return;
+        }
+        const bounds = document.getElementById("more")?.getBoundingClientRect();
+        if (bounds)
+          contextAt(
+            { clientX: Math.max(10, bounds.right - 204), clientY: bounds.bottom, preventDefault: () => {} },
+            "pause",
+            "",
+          );
+      },
       KeyQ: () => run(bridge.quit()),
       KeyR: () => {
         if (app.current) app.show({ kind: "rename", id: app.current.id });

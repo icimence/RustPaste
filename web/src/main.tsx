@@ -8,6 +8,7 @@ import { retainAudioContext } from "@/lib/audio-context";
 import { app, report, run, useModel } from "./controller";
 import { bridge, isStack } from "./bridge";
 import { trackFrames } from "./frame";
+import { trackUpdates } from "./updates";
 import { Panel } from "./Panel";
 import "./theme.css";
 import "./panel.css";
@@ -86,6 +87,7 @@ document.addEventListener("contextmenu", (e) => {
   if (!(e.target as HTMLElement).closest("input,textarea,[contenteditable]")) e.preventDefault();
 });
 trackFrames();
+if (!isStack) void trackUpdates();
 app
   .start()
   .then(() => {

@@ -16,6 +16,10 @@
 *.pem
 *.pfx
 *.key
+*.key.*
+*.dpapi
+*.p12
+*.sig
 .idea/
 .vscode/
 Thumbs.db

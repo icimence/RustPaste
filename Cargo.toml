@@ -16,19 +16,23 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dom_query = "0.27"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "ico"] }
+minisign-verify = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 rfd = { version = "0.16", default-features = false }
 ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
+semver = "1"
+self-replace = "1.5"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-updater = { version = "2.11", default-features = false, features = ["rustls-tls", "system-proxy"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 window-vibrancy = "0.6"
 zeroize = "1"
 windows_api = { package = "windows", version = "0.61", features = [
-    "Foundation", "Graphics_Imaging", "Media_Ocr", "Security_Credentials_UI",
+    "Foundation", "Data_Pdf", "Graphics_Imaging", "Media_Ocr", "Security_Credentials_UI",
     "Storage_Streams", "Win32_System_WinRT", "Win32_System_Com",
     "Win32_System_Ole", "Win32_System_Com_StructuredStorage",
     "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi",
@@ -38,6 +42,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_WindowsProgramming",
     "Win32_System_DataExchange",
     "Win32_System_Memory",
     "Win32_System_Ole",
@@ -52,6 +58,9 @@ windows-sys = { version = "0.61", features = [
 
 tempfile = "3"
 
+[dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_StationsAndDesktops", "Win32_UI_Controls"] }
+
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
@@ -63,3 +72,7 @@ required-features = ["ui-verification"]
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+strip = "symbols"
+lto = "thin"

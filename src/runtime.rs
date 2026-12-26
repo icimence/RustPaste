@@ -395,6 +395,9 @@ pub fn update_prefs(app: &AppHandle, prefs: Prefs, start: bool, record: bool) ->
         }
     }
     result?;
+    if old.updates != prefs.updates {
+        crate::updates::policy_changed(app);
+    }
     sync_stack(app)
 }
 pub fn pause(app: &AppHandle, minutes: i64) -> Result<()> {
@@ -675,6 +678,7 @@ fn dispatch(app: AppHandle, events: Receiver<Event>, wake: mpsc::SyncSender<()>)
             if resume {
                 let _ = pause(&app, 0);
             }
+            crate::updates::tick(&app);
             if maintenance.elapsed() >= Duration::from_secs(60) {
                 maintenance = Instant::now();
                 let mut s = runtime.session();
@@ -733,6 +737,14 @@ impl Runtime {
         db.config.prefs.sound = false;
         let acrylic = platform::glass(&panel);
         platform::place_panel(&panel, None, 0)?;
+        app.manage(Self::offline(db, panel.hwnd()?.0 as isize, acrylic));
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "ui-verification"))]
+impl Runtime {
+    pub(crate) fn offline(db: Library, panel: isize, acrylic: bool) -> Self {
         let inner = Session {
             db,
             stack: Stack::default(),
@@ -749,8 +761,8 @@ impl Runtime {
             error: String::new(),
             auth_epoch: 0,
         };
-        app.manage(Self {
-            panel: panel.hwnd()?.0 as isize,
+        Self {
+            panel,
             listener: Listener::isolated(),
             inner: Mutex::new(inner),
             background: true,
@@ -760,7 +772,6 @@ impl Runtime {
             frames: Mutex::default(),
             lookup: mpsc::sync_channel(1).0,
             syncing: AtomicBool::new(false),
-        });
-        Ok(())
+        }
     }
 }

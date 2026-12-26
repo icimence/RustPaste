@@ -21,6 +21,7 @@ export type Entry = {
   width: number;
   height: number;
   folder: boolean;
+  localFile: boolean;
   hasImage: boolean;
   truncated: boolean;
 };
@@ -59,6 +60,7 @@ export type Prefs = {
   sound: boolean;
   volume: number;
   captureSound: boolean;
+  updates: "auto" | "notify" | "manual";
 };
 export type Snapshot = {
   needsSetup: boolean;

@@ -30,6 +30,7 @@
     expect(initial.needsSetup && !initial.recording, "no permissions before choice");
     expect(!document.querySelector("#deck, .clip-cell"), "tutorial is the only surface");
     expect(!initial.total && !initial.boards.length, "no initial history or boards");
+    expect(initial.prefs.updates === "auto", "automatic update preference available at setup");
     document.querySelector(".welcome .form-actions button:last-child").click();
     await until("#deck");
     const configured = await invoke("snapshot");
@@ -38,10 +39,14 @@
       !document.querySelector(".clip-cell, .welcome") && document.querySelector(".empty"),
       "empty timeline",
     );
-    await invoke("preferences", { prefs: { ...configured.prefs, keep: 7, volume: 18 }, start: false });
+    await invoke("preferences", {
+      prefs: { ...configured.prefs, keep: 7, volume: 18, updates: "manual" },
+      start: false,
+    });
     await invoke("restart");
     const restored = await invoke("snapshot");
     expect(!restored.needsSetup, "one-time setup");
+    expect(restored.prefs.updates === "manual", "manual mode survives restart");
     expect(
       restored.recording && restored.prefs.keep === 7 && restored.prefs.volume === 18,
       "retention, recording and sound saved",

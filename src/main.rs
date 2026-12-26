@@ -43,12 +43,16 @@ fn run() -> anyhow::Result<()> {
         return Ok(());
     };
     let background = std::env::args_os().any(|arg| arg == "--background");
+    let mut instance = Some(_instance);
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             commands::browse,
             commands::cards,
             commands::detail,
+            commands::file_view,
+            commands::read_link,
             commands::picture,
             commands::change,
             commands::choose,
@@ -69,11 +73,14 @@ fn run() -> anyhow::Result<()> {
             commands::stack_snapshot,
             commands::stack_action,
             commands::stack_image,
+            rustpaste::updates::update_status,
+            rustpaste::updates::update_action,
             commands::move_stack,
             rustpaste::sync::sync_action
         ])
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
+            app.manage(rustpaste::updates::Updates::new(root.join("updates")));
             Runtime::start(app.handle(), &root, background)?;
             let menu = MenuBuilder::new(app)
                 .text("show", "打开 RustPaste")
@@ -132,11 +139,12 @@ fn run() -> anyhow::Result<()> {
             }
         })
         .build(tauri::generate_context!())?;
-    app.run(|handle, event| {
+    app.run(move |handle, event| {
         if let RunEvent::Exit = event {
             let runtime = handle.state::<Runtime>();
             let _ = runtime.listener.stack_keys(false);
             runtime.transfers.clear();
+            drop(instance.take());
         }
     });
     Ok(())

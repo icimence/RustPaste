@@ -64,6 +64,7 @@ export async function load(
         sound: true,
         volume: 26,
         captureSound: false,
+        updates: "auto",
       };
       const board = (id: string, title: string, color: string): Board => ({
         id,
@@ -128,6 +129,7 @@ export async function load(
           width: 0,
           height: 0,
           folder: false,
+          localFile: true,
           truncated: false,
           ...opts,
         };
@@ -148,7 +150,7 @@ export async function load(
         add("#FF754F", "editor", { kind: "color" });
         add('fn main() {\n   let text = "你好";\n   println!("{text}");\n}', "rp", { board: "code" });
         add("https://example.org/work", "browser", { kind: "link", caption: "Portfolio" });
-        add("Document.pdf", "browser", { kind: "file" });
+        add("Document.pdf", "browser", { kind: "file", count: 1 });
         add("Test rich content", "notes", {
           html: '<b>Test rich content</b><img src=x onerror="window.bad=true"><script>window.bad=true</script>',
         });
@@ -198,6 +200,9 @@ export async function load(
             return;
           }
           log.push({ name, args });
+          if (name === "update_status")
+            return { phase: "idle", version: "", checkedAt: 0, progress: 0, portable: false };
+          if (name === "update_action") return;
           if (name === "ready" || name === "startup_error" || name === "move_stack") return;
           if (name === "hide") {
             emit("closed");
@@ -229,6 +234,19 @@ export async function load(
           }
           if (name === "cards") return structuredClone(args.ids.map(row));
           if (name === "detail") return structuredClone(row(args.id));
+          if (name === "read_link")
+            return { title: "Article title", host: "example.org", paragraphs: ["Read this safely."] };
+          if (name === "file_view") {
+            const c = document.createElement("canvas");
+            c.width = 160;
+            c.height = 230;
+            const ctx = c.getContext("2d")!;
+            ctx.fillStyle = "white";
+            ctx.fillRect(0, 0, 160, 230);
+            ctx.fillStyle = "black";
+            ctx.fillText(String(args.page + 1), 60, 100);
+            return { image: c.toDataURL(), pages: 2, text: "", truncated: false };
+          }
           if (name === "picture") {
             const c = document.createElement("canvas");
             c.width = 480;

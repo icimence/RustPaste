@@ -3,6 +3,7 @@ pub mod model;
 pub mod storage;
 
 pub mod clipboard;
+pub mod fileview;
 pub mod media;
 pub mod source;
 
@@ -22,3 +23,4 @@ pub mod commands;
 
 pub mod archive;
 pub mod sync;
+pub mod updates;

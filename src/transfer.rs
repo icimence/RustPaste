@@ -96,7 +96,10 @@ impl Selection {
                     ensure!(!self.private, "请将锁定的图像直接粘贴，不生成临时文件");
                     paths.push(temp.png(item, &data.png)?);
                 }
-                Kind::File => paths.extend(item.text.lines().map(str::to_owned)),
+                Kind::File => {
+                    ensure!(item.local_file, "来自其他设备的文件只保留路径");
+                    paths.extend(item.text.lines().map(str::to_owned));
+                }
                 _ => bail!("仅支持拖出文件和图像"),
             }
         }
@@ -118,7 +121,8 @@ impl Selection {
     }
     pub fn output(self, plain: bool, as_file: bool, temp: &Transfers) -> Result<Output> {
         let all = |kind| self.rows.iter().all(|(i, _)| i.kind == kind);
-        let mut out = if as_file || (!plain && all(Kind::File)) {
+        let local_files = all(Kind::File) && self.rows.iter().all(|(i, _)| i.local_file);
+        let mut out = if as_file || (!plain && local_files) {
             Output::files(&self.paths(temp)?)?
         } else if plain {
             Output::text(&self.text())?
@@ -195,6 +199,7 @@ pub fn open(item: &Item, parent: isize) -> Result<()> {
             url.to_string()
         }
         Kind::File => {
+            ensure!(item.local_file, "来自其他设备的文件只保留路径");
             ensure!(item.count == 1, "请逐个打开文件");
             let path = Path::new(&item.text);
             ensure!(

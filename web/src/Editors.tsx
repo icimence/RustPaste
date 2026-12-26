@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import {
   AlertCircle,
   ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
+  BookOpen,
   Bold,
   Check,
   ClipboardCopy,
@@ -29,7 +32,7 @@ import {
 import { Loader } from "@/components/motion/loader";
 import { PinButton } from "@/components/motion/pin-button";
 import { toast } from "@/components/motion/animated-toast-stack";
-import { Button, Field, Colors, Modal, IconButton, ConfirmButton } from "./Kit";
+import { Button, Field, Colors, Modal, IconButton, ConfirmButton, BoardMark } from "./Kit";
 import { app, report, run, useModel } from "./controller";
 import { bridge } from "./bridge";
 import { cue } from "./audio";
@@ -217,6 +220,7 @@ function Rename({ item }: { item: Entry }) {
   );
 }
 function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) {
+  const dirty = useRef(false);
   const t = app.t;
   const box = useRef<HTMLDivElement>(null);
   const [, sync] = useState(0);
@@ -240,6 +244,11 @@ function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) 
   }, [item, initial]);
   const save = async () => {
     const root = box.current!;
+    if (item && !dirty.current) {
+      // Do not flatten RTF or replace the source HTML on an untouched edit.
+      app.close();
+      return;
+    }
     const text = root.innerText.replace(/\r\n/g, "\n");
     if (!text.trim()) {
       root.focus();
@@ -279,6 +288,9 @@ function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) 
         ref={box}
         className="editor-area rich"
         contentEditable
+        onInput={() => {
+          dirty.current = true;
+        }}
         suppressContentEditableWarning
         role="textbox"
         aria-multiline
@@ -324,13 +336,85 @@ function ColorEditor({ item }: { item: Entry }) {
     </>
   );
 }
+function LocalFile({ item }: { item: Entry }) {
+  const [page, setPage] = useState(0);
+  const [file, setFile] = useState<Awaited<ReturnType<typeof bridge.fileView>>>();
+  const [bad, setBad] = useState(false);
+  const t = app.t;
+  useEffect(() => {
+    if (!item.localFile || item.count !== 1 || item.hasImage || item.folder) return;
+    let active = true;
+    setFile(undefined);
+    bridge.fileView(item.id, page).then(
+      (value) => {
+        if (active) setFile(value);
+      },
+      () => {
+        if (active) setBad(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [item.id, page, item.localFile, item.count, item.hasImage, item.folder]);
+  if (item.hasImage || item.folder || !item.localFile || item.count !== 1 || bad || file === null)
+    return <Picture item={item} full />;
+  if (file === undefined) return <Loader size={22} />;
+  if (!file.image)
+    return (
+      <pre className="file-text">
+        {file.text}
+        {file.truncated ? "\n…" : ""}
+      </pre>
+    );
+  return (
+    <div className="document-view">
+      <img draggable={false} src={file.image} alt={t("第 " + (page + 1) + " 页", "Page " + (page + 1))} />
+      {file.pages > 1 && (
+        <div className="document-controls">
+          <IconButton
+            label={t("上一页", "Previous page")}
+            disabled={page === 0}
+            onClick={() => setPage((v) => v - 1)}
+          >
+            <ChevronLeft />
+          </IconButton>
+          <span>
+            {page + 1} / {file.pages}
+          </span>
+          <IconButton
+            label={t("下一页", "Next page")}
+            disabled={page + 1 === file.pages}
+            onClick={() => setPage((v) => v + 1)}
+          >
+            <ChevronRight />
+          </IconButton>
+        </div>
+      )}
+    </div>
+  );
+}
 function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) {
   const { data } = useModel();
+  const [article, setArticle] = useState<Awaited<ReturnType<typeof bridge.readLink>>>();
+  const [choosing, setChoosing] = useState(false);
   const [reading, read] = useState(false);
   const [extracted, showText] = useState("");
   const t = app.t;
   const header = item.title || names(t)[item.kind];
   const locked = app.boardById(item.board)?.locked;
+  const readLink = async () => {
+    if (article) {
+      setArticle(undefined);
+      return;
+    }
+    read(true);
+    try {
+      setArticle(await bridge.readLink(item.id));
+    } finally {
+      read(false);
+    }
+  };
   const ocr = async () => {
     if (reading) return;
     read(true);
@@ -405,6 +489,7 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
                   if (!v) run(app.pin([item.id], "").then(onChanged));
                   else if (data!.boards.length === 1)
                     run(app.pin([item.id], data!.boards[0].id).then(onChanged));
+                  else if (data!.boards.length) setChoosing((v) => !v);
                   else app.show({ kind: "board", ids: [item.id] });
                 }}
               />
@@ -415,8 +500,37 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
           </IconButton>
         </div>
       </div>
+      {choosing && (
+        <div className="pin-choices">
+          {data!.boards.map((b) => (
+            <Button
+              key={b.id}
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setChoosing(false);
+                run(app.pin([item.id], b.id).then(onChanged));
+              }}
+            >
+              <BoardMark board={b} />
+              {b.title}
+            </Button>
+          ))}
+          <Button size="sm" onClick={() => app.show({ kind: "board", ids: [item.id] })}>
+            {t("新建收藏板", "Create Pinboard")}
+          </Button>
+        </div>
+      )}
       <div className={"quick-content " + item.kind}>
-        {item.kind === "text" ? (
+        {article ? (
+          <article className="reading-view">
+            <small>{article.host}</small>
+            <h3>{article.title}</h3>
+            {article.paragraphs.map((p, i) => (
+              <p key={i}>{p}</p>
+            ))}
+          </article>
+        ) : item.kind === "text" ? (
           <div className="quick-text">
             <BodyText item={item} full />
           </div>
@@ -424,6 +538,8 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
           <div className="swatch" style={{ color: ink(item.text), backgroundColor: colorCode(item.text) }}>
             {colorCode(item.text)}
           </div>
+        ) : item.kind === "file" ? (
+          <LocalFile item={item} />
         ) : (
           <Picture item={item} full />
         )}
@@ -436,7 +552,17 @@ function QuickLook({ item, onChanged }: { item: Entry; onChanged: () => void }) 
               ? item.width + " × " + item.height
               : item.text}
         </span>
-        {["file", "link"].includes(item.kind) && (
+        {!locked && item.kind === "link" && item.text.trim().toLowerCase().startsWith("https://") && (
+          <Button
+            disabled={reading}
+            title={t("联网读取网页正文", "Request article text from this URL")}
+            onClick={() => run(readLink())}
+          >
+            {reading ? <Loader size={13} /> : <BookOpen size={13} />}
+            {article ? t("返回", "Back") : t("联网阅读", "Read online")}
+          </Button>
+        )}
+        {(item.kind === "link" || (item.kind === "file" && item.localFile && item.count === 1)) && (
           <Button onClick={() => run(app.openItem(item))}>
             {t("打开", "Open")}
             <ArrowUpRight size={14} />

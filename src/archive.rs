@@ -105,13 +105,20 @@ impl Index {
             {
                 continue;
             }
-            let value = if channel.is_some_and(|c| !c.board.is_empty()) && item.history {
-                let mut v = (**item).clone();
-                v.history = false;
-                Arc::new(v)
-            } else {
-                item.clone()
-            };
+            let mut value = item.clone();
+            if channel.is_some_and(|c| !c.board.is_empty()) && item.history {
+                Arc::make_mut(&mut value).history = false;
+            }
+            // Exports carry file references only. Never grant a receiving PC
+            // automatic permission to read whatever happens to be at this path.
+            if item.kind == crate::model::Kind::File {
+                let v = Arc::make_mut(&mut value);
+                v.local_file = false;
+                v.payload.clear();
+                v.has_image = false;
+                v.width = 0;
+                v.height = 0;
+            }
             if let Some(source) = db.config.apps.get(&item.app) {
                 snapshot
                     .apps
