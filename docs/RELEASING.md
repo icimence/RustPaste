@@ -21,7 +21,7 @@ bun install --frozen-lockfile
 cargo run --locked --offline --example verify_release -- dist
 ```
 
-依赖已缓存时构建脚本可带 `-Offline`。构建脚本会重映射本机源码路径，检查版本、资源文件和安装包引用的可执行文件。签名脚本只在签名子进程运行时提供私钥，随后验证两个目标的签名，测试篡改字节、错文件、错版本均被拒绝，最后生成 SHA-256 清单。签名脚本不会向 GitHub 上传文件。
+依赖已缓存时构建脚本可带 `-Offline`。构建脚本会重映射本机源码路径，检查 x64 架构、Windows 控件清单、版本、资源文件和安装包引用的可执行文件。签名脚本只在签名子进程运行时提供私钥，随后验证两个目标的签名，测试篡改字节、错文件、错版本均被拒绝，最后生成 SHA-256 清单。签名脚本不会向 GitHub 上传文件。
 
 ## 公开发布
 
@@ -35,3 +35,5 @@ cargo run --locked --offline --example verify_feed -- dist
 ```
 
 这里的 `--offline` 仅约束 Cargo 下载依赖。校验程序仍需访问 GitHub。初次公开发布后若 CDN 尚未刷新，稍后重新检查即可。
+
+直接检出 `v1.0.0` 标签时，以上最后一条命令需加 `--features ui-verification`，让独立校验工具链接 [TaskDialogIndirect 所需的 Windows 控件清单](https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-taskdialogindirect)。正式应用已包含该清单，后续提交也将其默认链接到校验工具。

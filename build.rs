@@ -1,8 +1,9 @@
 fn main() {
     tauri_build::build();
-    // Tauri attaches its Common Controls 6 manifest only to binary targets.
-    // The separate WebView2 verification example links the same controls.
-    if cfg!(feature = "ui-verification") && cfg!(target_env = "msvc") {
+    // Tauri attaches Common Controls 6 to binary targets. Examples that
+    // construct a Tauri app also import TaskDialogIndirect, even without
+    // creating any windows (in particular the read-only feed verifier).
+    if cfg!(target_os = "windows") && cfg!(target_env = "msvc") {
         let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
         println!(
             "cargo:rustc-link-arg-examples={}",
