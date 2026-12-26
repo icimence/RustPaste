@@ -1,0 +1,93 @@
+//! Real WebView2/Tauri integration test. This binary deliberately does not
+//! register commands that send input, write the clipboard, or modify settings.
+use rustpaste::{commands, runtime::Runtime};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use tauri::{AppHandle, Manager, WebviewWindow};
+use windows_sys::Win32::Graphics::Gdi::*;
+
+static PASS: AtomicBool = AtomicBool::new(false);
+
+struct Fixture(std::path::PathBuf);
+
+#[tauri::command]
+fn restart(app: AppHandle) -> Result<(), String> {
+    let path = app.state::<Fixture>();
+    let db = rustpaste::storage::Storage::open(&path.0)
+        .and_then(rustpaste::history::Library::new)
+        .map_err(|e| e.to_string())?;
+    app.state::<Runtime>().session().db = db;
+    Ok(())
+}
+
+#[tauri::command]
+fn ready(window: WebviewWindow) -> Result<(), String> {
+    let script = if std::env::args().any(|s| s == "--first-run") {
+        include_str!("../tests/first-run.browser.js")
+    } else {
+        include_str!("../tests/native.browser.js")
+    };
+    window.eval(script).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn finish(app: AppHandle, ok: bool, report: String) {
+    let window = app.get_webview_window("main").unwrap();
+    let rect = window.inner_size().unwrap();
+    let h = window.hwnd().unwrap().0;
+    let clipped = unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let kind = GetWindowRgn(h, region);
+        let inside = PtInRegion(region, rect.width as i32 / 2, rect.height as i32 - 64) != 0;
+        let outside = PtInRegion(region, 2, 2) == 0;
+        DeleteObject(region);
+        kind > 0 && inside && outside
+    };
+    let hidden = !window.is_visible().unwrap_or(true);
+    let success = ok && clipped && hidden;
+    println!("WebView2 {report} | region={clipped} | hidden={hidden}");
+    PASS.store(success, Ordering::Release);
+    app.exit(if success { 0 } else { 1 });
+}
+fn main() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("fixture.sqlite3");
+    let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            commands::snapshot,
+            commands::browse,
+            commands::cards,
+            commands::detail,
+            commands::picture,
+            commands::frame,
+            commands::change,
+            commands::startup_error,
+            commands::preferences,
+            restart,
+            ready,
+            finish
+        ])
+        .setup(move |app| {
+            Runtime::isolated(
+                app.handle(),
+                &path,
+                std::env::args().any(|s| s == "--first-run"),
+            )?;
+            app.manage(Fixture(path));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(25));
+                eprintln!("WebView2 test exceeded its time limit");
+                handle.exit(1);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())?;
+    app.run(|_, _| {});
+    anyhow::ensure!(
+        PASS.load(Ordering::Acquire),
+        "WebView2 integration test failed"
+    );
+    Ok(())
+}
