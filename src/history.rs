@@ -81,20 +81,6 @@ impl Library {
         }
         Ok(())
     }
-    pub fn require_editable(&self, board: &str) -> Result<()> {
-        self.require_board(board)?;
-        if !board.is_empty() {
-            ensure!(
-                !self
-                    .config
-                    .connections
-                    .iter()
-                    .any(|c| c.board == board && !c.owner && !c.writable),
-                "此共享收藏板为只读"
-            );
-        }
-        Ok(())
-    }
     pub fn get(&self, id: &str) -> Result<&Item> {
         let item = self.items.get(id).ok_or_else(|| anyhow!("记录已移除"))?;
         self.require_board(&item.board)?;
@@ -120,8 +106,7 @@ impl Library {
             items: matched.iter().take(24).map(|r| r.card(false)).collect(),
         })
     }
-    pub fn commit(&mut self, mut p: Patch, undoable: bool) -> Result<()> {
-        self.track_removals(&mut p);
+    pub fn commit(&mut self, p: Patch, undoable: bool) -> Result<()> {
         let mut inverse = Undo {
             entries: Edits::new(),
             boards: None,
@@ -235,7 +220,7 @@ impl Library {
             r.kind == item.kind
                 && r.digest == item.digest
                 && !self.config.locked(&r.board)
-                && self.require_editable(&r.board).is_ok()
+                && self.require_board(&r.board).is_ok()
         });
         if let Some(existing) = old {
             item.id = existing.id.clone();
@@ -307,14 +292,14 @@ impl Library {
         ordered.into_iter().map(|r| r.id.clone()).collect()
     }
     fn pin(&self, a: &Action, p: &mut Patch) -> Result<()> {
-        self.require_editable(&a.board)?;
+        self.require_board(&a.board)?;
         let locked = self.config.locked(&a.board);
         let mut moving = Vec::new();
         let mut skip = HashSet::new();
         for id in &a.ids {
             ensure!(skip.insert(id.as_str()), "重复的记录");
             let mut item = self.get(id)?.clone();
-            self.require_editable(&item.board)?;
+            self.require_board(&item.board)?;
             let was_locked = self.config.locked(&item.board);
             if locked {
                 if a.keep && !was_locked {
@@ -365,7 +350,6 @@ impl Library {
             .iter_mut()
             .find(|b| b.id == id)
             .ok_or_else(|| anyhow!("未找到收藏板"))?;
-        ensure!(!board.shared, "共享板无法上锁");
         ensure!(locked || self.unlocked, "请先验证身份");
         board.locked = locked;
         board.modified = now();
@@ -410,7 +394,7 @@ impl Library {
                     result.board = board.id.clone();
                     cfg.boards.push(board);
                 } else {
-                    self.require_editable(&a.board)?;
+                    self.require_board(&a.board)?;
                     let b = cfg
                         .boards
                         .iter_mut()
@@ -428,7 +412,6 @@ impl Library {
                 self.require_board(&a.board)?;
                 let mut cfg = self.config.clone();
                 cfg.boards.retain(|b| b.id != a.board);
-                cfg.connections.retain(|c| c.board != a.board);
                 for r in self.items.values().filter(|r| r.board == a.board) {
                     let mut item = (**r).clone();
                     item.board.clear();
@@ -454,7 +437,7 @@ impl Library {
                 for id in a.ids {
                     let mut item = self.get(&id)?.clone();
                     if !a.board.is_empty() || !item.history {
-                        self.require_editable(&item.board)?;
+                        self.require_board(&item.board)?;
                         ensure!(
                             a.board.is_empty() || item.board == a.board,
                             "记录已移至其他收藏板"
@@ -469,7 +452,7 @@ impl Library {
             }
             "rename" => {
                 let mut item = self.get(&a.id)?.clone();
-                self.require_editable(&item.board)?;
+                self.require_board(&item.board)?;
                 item.title = a.title.trim().to_string();
                 item.modified = now();
                 p.put(item, None);
@@ -478,7 +461,7 @@ impl Library {
                 let kind = Kind::from_text(&a.text);
                 let mut item = Item::new(kind, a.text);
                 if a.id.is_empty() {
-                    self.require_editable(&a.board)?;
+                    self.require_board(&a.board)?;
                     item.device = self.config.prefs.device.clone();
                     item.app = "rustpaste".into();
                     item.history = a.board.is_empty();
@@ -495,7 +478,7 @@ impl Library {
                     }
                 } else {
                     let original = self.get(&a.id)?;
-                    self.require_editable(&original.board)?;
+                    self.require_board(&original.board)?;
                     ensure!(
                         !matches!(original.kind, Kind::Image | Kind::File),
                         "无法将此类型编辑为文本"
@@ -523,54 +506,6 @@ impl Library {
             self.forget_undo();
         }
         Ok(result)
-    }
-}
-
-impl Library {
-    // A deletion marker must stay in its original sync scope. Never put IDs of
-    // unrelated history into a shared board or publish a locked pinboard.
-    fn track_removals(&self, p: &mut Patch) {
-        let mut lost = Vec::new();
-        let next = p.config.as_ref().unwrap_or(&self.config);
-        for connection in &self.config.connections {
-            if !connection.owner && !connection.writable {
-                continue;
-            }
-            for (id, item) in &p.edits {
-                if self
-                    .items
-                    .get(id)
-                    .is_some_and(|i| connection.contains(i, &self.config))
-                    && !item.as_ref().is_some_and(|i| connection.contains(i, next))
-                {
-                    lost.push((connection.id.clone(), id.clone()));
-                }
-            }
-            if p.config.is_some() {
-                for b in self.config.boards.iter().filter(|b| connection.includes(b)) {
-                    if !next.board(&b.id).is_some_and(|b| connection.includes(b)) {
-                        lost.push((connection.id.clone(), b.id.clone()));
-                        for old in self.items.values().filter(|it| it.board == b.id) {
-                            if !p.edits.get(&old.id).is_some_and(|x| {
-                                x.as_ref().is_some_and(|it| connection.contains(it, next))
-                            }) {
-                                lost.push((connection.id.clone(), old.id.clone()));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for (channel, id) in lost {
-            let cfg = p.config.get_or_insert_with(|| self.config.clone());
-            if let Some(c) = cfg.connections.iter_mut().find(|c| c.id == channel) {
-                let timestamp = now();
-                c.removed
-                    .entry(id)
-                    .and_modify(|t| *t = (*t).max(timestamp))
-                    .or_insert(timestamp);
-            }
-        }
     }
 }
 
@@ -611,6 +546,97 @@ mod tests {
         assert_eq!(db.items.len(), 2);
         assert_eq!(db.get(&id).unwrap().text, " 文字 🦀\r\n");
         assert_eq!(db.get(&id).unwrap().board, b);
+    }
+    #[test]
+    fn reorder_keeps_selection_order_and_rejects_a_stale_board_list() -> Result<()> {
+        let mut db = lib();
+        let boards: Vec<_> = db.config.boards.iter().map(|b| b.id.clone()).collect();
+        let board = &boards[0];
+        let entries: Vec<_> = ["one", "two", "three", "four"]
+            .into_iter()
+            .map(|s| record(&mut db, s))
+            .collect();
+        db.change(Action {
+            op: "pin".into(),
+            ids: entries.clone(),
+            board: board.clone(),
+            ..Default::default()
+        })?;
+        db.change(Action {
+            op: "pin".into(),
+            ids: entries[2..].to_vec(),
+            board: board.clone(),
+            before: entries[0].clone(),
+            ..Default::default()
+        })?;
+        let q = Query {
+            board: board.clone(),
+            ..Default::default()
+        };
+        assert_eq!(db.browse(&q)?.ids, [&entries[2..], &entries[..2]].concat());
+        db.undo()?;
+        assert_eq!(db.browse(&q)?.ids, entries);
+        db.change(Action {
+            op: "reorderBoards".into(),
+            ids: boards.iter().rev().cloned().collect(),
+            ..Default::default()
+        })?;
+        assert_eq!(db.config.boards[0].id, boards[1]);
+        assert!(db
+            .change(Action {
+                op: "reorderBoards".into(),
+                ids: vec![board.clone(), board.clone()],
+                ..Default::default()
+            })
+            .is_err());
+        assert_eq!(db.config.boards[0].id, boards[1]);
+        Ok(())
+    }
+    #[test]
+    fn moving_to_a_locked_board_removes_queue_and_undo_references() -> Result<()> {
+        use crate::stack::{Stack, StackAction};
+        let mut db = lib();
+        let board = db.config.boards[0].id.clone();
+        let hidden = record(&mut db, "sensitive");
+        let public = record(&mut db, "ordinary");
+        let mut stack = Stack::default();
+        stack.add(vec![hidden.clone(), public.clone()]);
+        stack.edit(StackAction {
+            op: "reverse".into(),
+            ..Default::default()
+        })?;
+        pin(&mut db, &hidden, &board);
+        db.set_board_lock(&board, true)?;
+        stack.prune(&db);
+        assert!(db.get(&hidden).is_err());
+        assert_eq!(stack.transfer(None, true)?.1, vec![public.clone()]);
+        stack.edit(StackAction {
+            op: "undo".into(),
+            ..Default::default()
+        })?;
+        assert_eq!(stack.transfer(None, true)?.1, vec![public.clone()]);
+        assert!(!db.can_undo());
+        db.unlocked = true;
+        db.change(Action {
+            op: "pin".into(),
+            board: board.clone(),
+            ids: vec![public.clone()],
+            keep: true,
+            ..Default::default()
+        })?;
+        assert_eq!(
+            db.browse(&Query {
+                board: board.clone(),
+                ..Default::default()
+            })?
+            .ids
+            .len(),
+            2
+        );
+        db.lock_all();
+        assert_eq!(db.browse(&Query::default())?.ids, vec![public]);
+        assert!(db.set_board_lock(&board, false).is_err());
+        Ok(())
     }
     #[test]
     fn expiration_and_erase_keep_pins_and_allow_board_only_deletion() {

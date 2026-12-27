@@ -3,7 +3,6 @@ import { motion, useReducedMotion } from "motion/react";
 import {
   Clipboard,
   LockKeyhole,
-  Users,
   Image,
   File,
   SwatchBook,
@@ -159,11 +158,7 @@ export function Colors({ value, onChange }: { value: string; onChange: (color: s
 export function BoardMark({ board }: { board: Board }) {
   return (
     <span className="board-mark" style={{ "--dot": board.color } as CSSProperties}>
-      {board.locked ? (
-        <LockKeyhole size={10} strokeWidth={2.7} />
-      ) : board.shared ? (
-        <Users size={11} strokeWidth={2.6} />
-      ) : null}
+      {board.locked ? <LockKeyhole size={10} strokeWidth={2.7} /> : null}
     </span>
   );
 }

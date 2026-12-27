@@ -111,7 +111,8 @@ export function options(s: Snapshot, t: Translate): Tag[] {
     ["year", "今年", "This year"],
   ])
     out.push({ type: "date", value, label: t(zh, en), ...dateLimits(value) });
-  for (const device of s.devices) out.push({ type: "device", value: device, label: device });
+  if (s.devices.length > 1)
+    for (const device of s.devices) out.push({ type: "device", value: device, label: device });
   return out;
 }
 export const sameTag = (a: Tag, b: Tag) => a.type === b.type && a.value === b.value;
@@ -130,9 +131,22 @@ export function suggest(filters: Tag[], query: Query) {
 export function defaultBoardColor(boards: Board[]) {
   return palette.find((c) => !boards.some((b) => b.color === c)) || palette[boards.length % palette.length];
 }
+// Some input services deliver a virtual key without a physical scan code.
+// Keep the physical binding where possible, including on non-US keyboards.
+export function shortcutCode(e: Pick<KeyboardEvent, "key" | "code" | "keyCode">) {
+  if (e.code && e.code !== "Unidentified") return e.code;
+  const key = e.key?.length === 1 ? e.key.toUpperCase() : e.key;
+  if (/^[A-Z]$/.test(key)) return "Key" + key;
+  if (/^[0-9]$/.test(key)) return "Digit" + key;
+  if (key === " " || e.keyCode === 32) return "Space";
+  if (key === ",") return "Comma";
+  if (e.keyCode >= 65 && e.keyCode <= 90) return "Key" + String.fromCharCode(e.keyCode);
+  if (e.keyCode >= 48 && e.keyCode <= 57) return "Digit" + String.fromCharCode(e.keyCode);
+  return key || "";
+}
 export function combo(event: KeyboardEvent) {
   if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return "";
-  const key = event.code?.replace(/^(Key|Digit)/, "") || event.key.toUpperCase();
+  const key = shortcutCode(event).replace(/^(Key|Digit)/, "");
   return [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", key]
     .filter(Boolean)
     .join("+");

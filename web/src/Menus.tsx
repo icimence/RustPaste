@@ -157,7 +157,6 @@ function Items({ id }: { id: string }) {
   const direct = data.target && data.prefs.direct;
   const open =
     one && (item.kind === "link" || (item.kind === "file" && item.localFile && item.count === 1));
-  const readOnly = !!board && data.connections.some((c) => c.board === board.id && !c.writable && !c.owner);
   return (
     <>
       {showBoard && (
@@ -226,7 +225,6 @@ function Items({ id }: { id: string }) {
           label={t("编辑", "Edit")}
           action={() => app.show({ kind: "edit", id })}
           hotkey="Ctrl E"
-          disabled={readOnly}
         />
       )}
       {one && (
@@ -235,22 +233,13 @@ function Items({ id }: { id: string }) {
           label={t("重命名", "Rename")}
           action={() => app.show({ kind: "rename", id })}
           hotkey="Ctrl R"
-          disabled={readOnly}
         />
       )}
-      <Action
-        icon={Trash2}
-        label={t("删除", "Delete")}
-        action={() => app.remove(ids)}
-        hotkey="Del"
-        disabled={readOnly && !!app.board}
-      />
+      <Action icon={Trash2} label={t("删除", "Delete")} action={() => app.remove(ids)} hotkey="Del" />
       <Separator />
-      {!readOnly && (
-        <Submenu label={t("固定到", "Pin")} icon={Pin}>
-          <PinOptions ids={ids} item={item} />
-        </Submenu>
-      )}
+      <Submenu label={t("固定到", "Pin")} icon={Pin}>
+        <PinOptions ids={ids} item={item} />
+      </Submenu>
       {one && (
         <Action
           icon={Eye}
@@ -264,7 +253,6 @@ function Items({ id }: { id: string }) {
           icon={RotateCw}
           label={t("向右旋转", "Rotate Right")}
           action={() => app.mutate({ op: "rotate", id })}
-          disabled={readOnly}
         />
       )}
       {one && !board?.locked && (
@@ -308,26 +296,15 @@ function BoardActions({ board }: { board?: Board }) {
         label={t("重命名", "Rename")}
         action={() => app.show({ kind: "board", id: board.id })}
       />
-      {!board.locked && (
-        <Action
-          icon={Share2}
-          label={board.shared ? t("管理共享…", "Manage Sharing…") : t("共享收藏板…", "Share Pinboard…")}
-          action={() =>
-            board.shared ? app.settings("sync") : app.show({ kind: "transfer", operation: "create", board })
-          }
-        />
-      )}
-      {!board.shared && (
-        <Action
-          icon={board.locked ? UnlockKeyhole : LockKeyhole}
-          label={
-            board.locked
-              ? t("移除锁定…", "Remove Lock…")
-              : t("使用 Windows Hello 锁定…", "Lock with Windows Hello…")
-          }
-          action={() => app.toggleLock(board)}
-        />
-      )}
+      <Action
+        icon={board.locked ? UnlockKeyhole : LockKeyhole}
+        label={
+          board.locked
+            ? t("移除锁定…", "Remove Lock…")
+            : t("使用 Windows Hello 锁定…", "Lock with Windows Hello…")
+        }
+        action={() => app.toggleLock(board)}
+      />
       {board.locked && data?.unlocked && (
         <Action
           icon={LockKeyhole}

@@ -91,6 +91,30 @@ pub fn empty_region(hwnd: isize) -> Result<()> {
 pub fn glass(window: &WebviewWindow) -> bool {
     crate::glass::set(window, true)
 }
+/// Reserve browser shortcuts such as Find and Reload for RustPaste. Normal
+/// editing commands are still handled by the focused text control.
+pub fn desktop_input(window: &WebviewWindow) -> Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Settings3, ICoreWebView2Settings5,
+    };
+    use windows_api::core::Interface;
+    if window.label() == "main" {
+        crate::accelerators::attach(window)?;
+    }
+    window.with_webview(|host| unsafe {
+        let Ok(settings) = host.controller().CoreWebView2().and_then(|v| v.Settings()) else {
+            return;
+        };
+        if let Ok(accelerators) = settings.cast::<ICoreWebView2Settings3>() {
+            let _ = accelerators.SetAreBrowserAcceleratorKeysEnabled(false);
+        }
+        let _ = settings.SetIsZoomControlEnabled(false);
+        if let Ok(zoom) = settings.cast::<ICoreWebView2Settings5>() {
+            let _ = zoom.SetIsPinchZoomEnabled(false);
+        }
+    })?;
+    Ok(())
+}
 pub fn privacy(window: &WebviewWindow, allow_capture: bool) -> Result<()> {
     let affinity = if allow_capture {
         WDA_NONE
@@ -102,17 +126,19 @@ pub fn privacy(window: &WebviewWindow, allow_capture: bool) -> Result<()> {
     ensure!(allow_capture || ok != 0, "此设备无法启用屏幕捕获保护");
     Ok(())
 }
+fn sign_in_command(exe: &std::path::Path) -> Vec<u16> {
+    "\"".encode_utf16()
+        .chain(exe.as_os_str().encode_wide())
+        .chain("\" --background\0".encode_utf16())
+        .collect()
+}
 // Only called when the user explicitly changes the launch-at-sign-in switch.
 pub fn launch_at_sign_in(enabled: bool) -> Result<()> {
     const PATH: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     const NAME: *const u16 = w!("RustPaste");
     let result = if enabled {
         let exe = std::env::current_exe()?;
-        let value: Vec<u16> = "\""
-            .encode_utf16()
-            .chain(exe.as_os_str().encode_wide())
-            .chain("\" --background\0".encode_utf16())
-            .collect();
+        let value = sign_in_command(&exe);
         unsafe {
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,
@@ -151,11 +177,18 @@ impl Drop for Apartment {
 }
 // Run these on a worker thread. Neither a system confirmation prompt nor OCR
 // should occupy the app event loop or hold the database mutex.
+fn hello_supported(_apartment: &Apartment) -> Result<bool> {
+    Ok(UserConsentVerifier::CheckAvailabilityAsync()?.get()?
+        == UserConsentVerifierAvailability::Available)
+}
+#[cfg(feature = "ui-verification")]
+pub fn hello_available() -> Result<bool> {
+    hello_supported(&Apartment::start()?)
+}
 pub fn verify(parent: isize) -> Result<bool> {
-    let _apartment = Apartment::start()?;
-    let available = UserConsentVerifier::CheckAvailabilityAsync()?.get()?;
+    let apartment = Apartment::start()?;
     ensure!(
-        available == UserConsentVerifierAvailability::Available,
+        hello_supported(&apartment)?,
         "此设备尚未配置 Windows Hello，无法验证身份"
     );
     let verifier: IUserConsentVerifierInterop = factory::<UserConsentVerifier, _>()?;
@@ -194,4 +227,17 @@ pub fn ocr(bytes: &[u8]) -> Result<String> {
         text.push(lines.GetAt(i)?.Text()?.to_string());
     }
     Ok(text.join("\r\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sign_in_is_quoted_accepts_unicode_and_starts_in_background() {
+        let path = std::path::Path::new(r"C:\应用 程序\RustPaste.exe");
+        let command = super::sign_in_command(path);
+        assert_eq!(
+            String::from_utf16(&command).unwrap(),
+            format!("\"{}\" --background\0", path.display())
+        );
+    }
 }

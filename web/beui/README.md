@@ -6,6 +6,8 @@ RustPaste uses the React components, Motion transitions and the local Web Audio 
 
 The popover has a local opt-in adjustment for viewport edges. RustPaste uses it when the selected card is near a screen edge or moves on the virtualized rail. Other menus and selectors keep the original positioning behavior.
 
+The color picker anchors its thumb to a point on the rail. Its spring can move to either edge without expanding the editor's scroll area.
+
 Registry entries used in this directory
 
 - [button-base](https://beui.dev/r/button-base.json)

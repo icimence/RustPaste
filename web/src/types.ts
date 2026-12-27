@@ -27,15 +27,7 @@ export type Entry = {
 };
 
 export type Source = { label: string; icon: string; color: string };
-export type Board = { id: string; title: string; color: string; locked: boolean; shared: boolean };
-export type Connection = {
-  id: string;
-  path: string;
-  board: string;
-  owner: boolean;
-  writable: boolean;
-  lastSync: number;
-};
+export type Board = { id: string; title: string; color: string; locked: boolean };
 export type Prefs = {
   lang: Language;
   theme: Theme;
@@ -72,7 +64,6 @@ export type Snapshot = {
   apps: Record<string, Source>;
   boards: Board[];
   devices: string[];
-  connections: Connection[];
   undo: boolean;
   target: string;
   listener: boolean;
@@ -80,6 +71,7 @@ export type Snapshot = {
   stackShortcut: boolean;
   unlocked: boolean;
   acrylic: boolean;
+  roundedGlass: boolean;
   error: string;
   version: string;
 };
@@ -118,15 +110,9 @@ export type StackChange = {
   before?: string;
   text?: string;
 };
-export type SettingsTab = "general" | "privacy" | "keys" | "audio" | "sync" | "about";
-export type VaultOp = "create" | "join" | "joinShared" | "backup" | "restore";
-export type FileAction = {
-  op: VaultOp | "disconnect" | "sync";
-  id?: string;
-  board?: string;
-  password?: string;
-  editable?: boolean;
-};
+export type SettingsTab = "general" | "privacy" | "keys" | "audio" | "backup" | "about";
+export type BackupOp = "backup" | "restore";
+export type BackupAction = { op: BackupOp; password: string };
 export type Rect = { x: number; y: number; width: number; height: number; radius: number };
 export type Dialog =
   | { kind: "settings"; tab: SettingsTab }
@@ -139,7 +125,7 @@ export type Dialog =
       extra?: string;
       run: (extra: boolean) => Promise<void>;
     }
-  | { kind: "transfer"; operation: VaultOp; board?: Board }
+  | { kind: "transfer"; operation: BackupOp }
   | { kind: "dates" }
   | { kind: "board"; id?: string; ids?: string[] }
   | { kind: "quick" | "edit" | "rename"; id: string };

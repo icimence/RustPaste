@@ -1,6 +1,5 @@
-//! This integration test runs in its own process. It must not share a process
-//! with the Tauri runtime: only the test process changes its window station.
-//! Never switch the interactive desktop or access its clipboard.
+//! The default test requires its own window station. The opt-in desktop
+//! variant below additionally requires an explicit process-local switch.
 use anyhow::{anyhow, ensure, Result};
 use rustpaste::{
     clipboard::{html_format, read_update, sequence, Output},
@@ -13,7 +12,8 @@ use windows_sys::{
     Win32::{
         Foundation::{HANDLE, HWND},
         System::{
-            DataExchange::AddClipboardFormatListener, StationsAndDesktops::*,
+            DataExchange::{AddClipboardFormatListener, GetClipboardOwner},
+            StationsAndDesktops::*,
             Threading::GetCurrentThreadId,
         },
         UI::{Controls::EM_SETSEL, WindowsAndMessaging::*},
@@ -141,6 +141,19 @@ impl Drop for Edit {
 #[ignore = "requires the OS to allow a new noninteractive window station"]
 fn isolated_windows_transfer() -> Result<()> {
     isolate()?;
+    roundtrip()
+}
+
+#[test]
+#[ignore = "overwrites the current user's clipboard with test values; run alone only with explicit consent"]
+fn approved_desktop_transfer() -> Result<()> {
+    ensure!(
+        std::env::var("RUSTPASTE_TEST_CLIPBOARD").as_deref() == Ok("replace-test-data"),
+        "No desktop clipboard consent supplied"
+    );
+    roundtrip()
+}
+fn roundtrip() -> Result<()> {
     let expected = "RustPaste · 剪贴板 🦀";
     let sender = Edit::new(expected)?;
     let receiver = Edit::new("")?;
@@ -173,6 +186,10 @@ fn isolated_windows_transfer() -> Result<()> {
         "Missing copy notification"
     );
     let receive = |since| -> Result<Capture> {
+        ensure!(
+            unsafe { GetClipboardOwner() } == sender.0,
+            "Another application changed the clipboard"
+        );
         read_update(panel, since, &prefs)
             .ok_or_else(|| anyhow!("Missing test input"))?
             .decode(None)
@@ -186,7 +203,9 @@ fn isolated_windows_transfer() -> Result<()> {
     let html = "<b>剪贴板</b>";
     let rtf = br"{\rtf1\ansi RustPaste}";
     let written = Output::rich(expected, html_format(html), rtf.to_vec())?.write(source)?;
+    let closed = sequence();
     let rich = receive(before)?;
+    println!("Rich format measurements: sequence at return {written}, after close {closed}, after read {}, Unicode {}, HTML {}, RTF {}",sequence(),rich.item.text==expected,rich.item.html==html,rich.data.rtf==rtf);
     ensure!(
         sequence() == written
             && rich.item.text == expected
@@ -196,6 +215,10 @@ fn isolated_windows_transfer() -> Result<()> {
     );
     let before = sequence();
     Output::rich(&rich.item.text, rich.data.html, rich.data.rtf)?.write(panel)?;
+    ensure!(
+        unsafe { GetClipboardOwner() } == receiver.0,
+        "Another application changed the clipboard"
+    );
     ensure!(
         read_update(panel, before, &prefs).is_none(),
         "Unexpected self capture"
@@ -215,7 +238,11 @@ fn isolated_windows_transfer() -> Result<()> {
     );
     let before = sequence();
     let png = media::png(&image::DynamicImage::new_rgba8(13, 7))?;
-    Output::image(png)?.write(source)?;
+    let image_seq = Output::image(png)?.write(source)?;
+    ensure!(
+        sequence() == image_seq,
+        "Image sequence changed after write"
+    );
     let picture = receive(before)?;
     ensure!(
         picture.item.kind == Kind::Image && (picture.item.width, picture.item.height) == (13, 7),
@@ -228,12 +255,16 @@ fn isolated_windows_transfer() -> Result<()> {
         std::fs::write(p, b"example")?;
     }
     let before = sequence();
-    Output::files(&paths)?.write(source)?;
+    let files_seq = Output::files(&paths)?.write(source)?;
+    ensure!(sequence() == files_seq, "File sequence changed after write");
     let files = receive(before)?;
     ensure!(
         files.item.kind == Kind::File && files.item.text == paths.join("\r\n"),
         "File transfer failed"
     );
-    println!("PASS: isolated native copy, notification, Unicode, HTML, RTF, paste, privacy, image and files");
+    Output::text("RustPaste clipboard check completed")?.write(source)?;
+    println!(
+        "PASS: native copy, notification, Unicode, HTML, RTF, paste, privacy, image and files"
+    );
     Ok(())
 }

@@ -2,7 +2,61 @@
 //! with the ui-verification feature and never register in the desktop binary.
 use anyhow::{ensure, Result};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{Emitter, Manager, WebviewWindow};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+static RESIZES: AtomicU32 = AtomicU32::new(0);
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+static REJECTED: AtomicU32 = AtomicU32::new(0);
+#[tauri::command]
+pub fn frame(
+    runtime: tauri::State<rustpaste::runtime::Runtime>,
+    window: WebviewWindow,
+    rects: Vec<rustpaste::platform::Rect>,
+    viewport: Option<rustpaste::panel::Viewport>,
+    web: Option<rustpaste::web_preview::Request>,
+) -> std::result::Result<bool, String> {
+    FRAMES.fetch_add(1, Ordering::Relaxed);
+    let result = rustpaste::commands::frame(runtime, window, rects, viewport, web);
+    if !matches!(result, Ok(true)) {
+        REJECTED.fetch_add(1, Ordering::Relaxed);
+    }
+    result
+}
+static MOVES: AtomicU32 = AtomicU32::new(0);
+unsafe extern "system" fn window_probe(
+    h: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wp: usize,
+    lp: isize,
+    id: usize,
+    _: usize,
+) -> isize {
+    match msg {
+        WM_SIZE => {
+            RESIZES.fetch_add(1, Ordering::Relaxed);
+        }
+        WM_MOVE => {
+            MOVES.fetch_add(1, Ordering::Relaxed);
+        }
+        WM_NCDESTROY => {
+            RemoveWindowSubclass(h, Some(window_probe), id);
+        }
+        _ => {}
+    }
+    DefSubclassProc(h, msg, wp, lp)
+}
+pub fn watch(window: &WebviewWindow) -> Result<()> {
+    ensure!(
+        unsafe { SetWindowSubclass(window.hwnd()?.0, Some(window_probe), 0x4153, 0) } != 0,
+        "cannot instrument the test window"
+    );
+    Ok(())
+}
+#[tauri::command]
+pub fn report_probe(report: String) {
+    println!("Lifecycle {report}");
+}
 use webview2_com::{
     take_pwstr, CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::*,
 };
@@ -123,6 +177,70 @@ pub fn test_cycle(window: WebviewWindow, show: bool) -> std::result::Result<(), 
     action().map_err(|e| e.to_string())
 }
 
+// Keep the secondary window cloaked for the whole test, including setup.
+pub fn prepare_stack(app: &tauri::AppHandle) -> Result<()> {
+    let stack = rustpaste::runtime::stack_window(app)?;
+    let hwnd = stack.hwnd()?.0;
+    let enabled = 1i32;
+    let result = unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK as u32, (&enabled as *const i32).cast(), 4)
+    };
+    ensure!(
+        result >= 0 && dwm_number(hwnd, DWMWA_CLOAKED) > 0,
+        "Cannot cloak test stack"
+    );
+    // Start near the bottom as if the user had moved a short queue there.
+    if let Some(m) = stack.current_monitor()? {
+        let area = m.work_area();
+        stack.set_position(tauri::PhysicalPosition::new(
+            area.position.x + 16,
+            area.position.y + area.size.height as i32 - (185.0 * m.scale_factor()).round() as i32,
+        ))?;
+    }
+    Ok(())
+}
+#[tauri::command]
+pub fn test_stack(app: tauri::AppHandle, rows: Option<i32>) -> std::result::Result<Value, String> {
+    let probe = || -> Result<Value> {
+        ensure!(
+            std::env::args().any(|s| s == "--stack-cycle"),
+            "Stack test is opt-in"
+        );
+        let stack = app
+            .get_webview_window("stack")
+            .ok_or_else(|| anyhow::anyhow!("No stack"))?;
+        let hwnd = stack.hwnd()?.0;
+        ensure!(dwm_number(hwnd, DWMWA_CLOAKED) > 0, "Uncloaked stack");
+        if let Some(rows) = rows {
+            let rt = app.state::<rustpaste::runtime::Runtime>();
+            let mut s = rt.session();
+            s.stack = Default::default();
+            if rows >= 0 {
+                let ids = s.db.items.keys().take(rows as usize).cloned().collect();
+                s.stack.add(ids);
+            }
+            drop(s);
+            rustpaste::runtime::sync_stack(&app)?;
+        }
+        let mut result = inspect(&stack)?;
+        let web: &tauri::Webview = stack.as_ref();
+        let viewport = web.bounds()?.size.to_logical::<f64>(stack.scale_factor()?);
+        result["visible"] = json!(unsafe { IsWindowVisible(hwnd) } != 0);
+        result["webWidth"] = json!(viewport.width);
+        result["webHeight"] = json!(viewport.height);
+        Ok(result)
+    };
+    probe().map_err(|e| e.to_string())
+}
+
+// Exercise the same focus changes as a hotkey without registering one.
+#[tauri::command]
+pub fn test_toggle(app: tauri::AppHandle) -> std::result::Result<(), String> {
+    if !std::env::args().any(|s| s == "--focus-cycle") {
+        return Err("Visible focus check is opt-in".into());
+    }
+    rustpaste::runtime::toggle(&app, None).map_err(|e| e.to_string())
+}
 fn inspect(window: &WebviewWindow) -> Result<Value> {
     let monitor = window.current_monitor()?.unwrap();
     let work = monitor.work_area();
@@ -137,6 +255,16 @@ fn inspect(window: &WebviewWindow) -> Result<Value> {
         (gap, kind)
     };
     let scale = window.scale_factor()?;
+    let brush = window
+        .state::<rustpaste::runtime::Runtime>()
+        .frames
+        .lock()
+        .unwrap()
+        .brush_geometry(window.label() == "stack");
+    let mut alpha = 0u8;
+    let mut flags = 0;
+    let mut key = 0;
+    unsafe { GetLayeredWindowAttributes(hwnd, &mut key, &mut alpha, &mut flags) };
     let mut result = json!({
         "left":(actual.left-work.position.x) as f64/scale,
         "top":(actual.top-work.position.y) as f64/scale,
@@ -145,6 +273,11 @@ fn inspect(window: &WebviewWindow) -> Result<Value> {
         "workHeight":work.size.height as f64/scale,"workWidth":work.size.width as f64/scale,
         "gap":gap,"region":role,"scale":scale,
         "mainVisible":window.is_visible()?,
+        "foreground":unsafe{GetForegroundWindow()} == hwnd,
+        "alpha":alpha,
+        "brush":brush,
+        "frames":FRAMES.load(Ordering::Relaxed),"stale":REJECTED.load(Ordering::Relaxed),
+        "resizeCount":RESIZES.load(Ordering::Relaxed),"moveCount":MOVES.load(Ordering::Relaxed),
         "caption":unsafe{GetWindowLongW(hwnd,GWL_STYLE)} as u32 & WS_CAPTION !=0,
         "material":dwm_number(hwnd,DWMWA_SYSTEMBACKDROP_TYPE),
         "cloaked":dwm_number(hwnd,DWMWA_CLOAKED),

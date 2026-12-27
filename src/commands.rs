@@ -23,6 +23,7 @@ pub fn message(error: anyhow::Error) -> String {
 
 #[tauri::command]
 pub fn snapshot(runtime: State<Runtime>) -> Value {
+    let rounded_glass = runtime.frames.lock().unwrap().has_backdrop();
     let mut s = runtime.session();
     let db = &s.db;
     let visible: BTreeSet<&str> = db
@@ -37,16 +38,13 @@ pub fn snapshot(runtime: State<Runtime>) -> Value {
         .iter()
         .filter(|(name, _)| visible.contains(name.as_str()))
         .collect();
-    let connections:Vec<_>=db.config.connections.iter().map(|c|json!({
-        "id":c.id,"path":c.path,"board":c.board,"owner":c.owner,"writable":c.writable,"lastSync":c.last_sync
-    })).collect();
     let mut data = json!({
         "version":env!("CARGO_PKG_VERSION"),"needsSetup":!db.config.started,"apps":apps,"prefs":db.config.prefs,"boards":db.config.boards,
         "recording":db.config.active(),"pausedUntil":db.config.paused_until,
         "total":db.items.values().filter(|item|item.history && !db.config.locked(&item.board)).count(),
         "devices":runtime::recent_devices(&s),"undo":db.can_undo(),"target":s.target.map(|target|target.label()).unwrap_or_default(),
         "shortcut":s.status.shortcut,"stackShortcut":s.status.stack,"listener":s.status.listener,
-        "unlocked":db.unlocked,"acrylic":s.acrylic,"connections":connections
+        "unlocked":db.unlocked,"acrylic":s.acrylic,"roundedGlass":rounded_glass
     });
     data["error"] = Value::String(std::mem::take(&mut s.error));
     data
@@ -121,17 +119,37 @@ pub async fn change(
     runtime: State<'_, Runtime>,
     action: Action,
 ) -> Reply<ChangeResult> {
-    let mut s = runtime.session();
     let erase = action.op == "erase";
-    let result = if action.op == "rotate" {
+    // Large image transforms must not block search or the next dock frame.
+    let rotation = if action.op == "rotate" {
+        let (original, png) = {
+            let s = runtime.session();
+            let item = s.db.get(&action.id).map_err(message)?;
+            if item.kind != Kind::Image {
+                return Err("请选择图像".into());
+            }
+            (
+                item.digest.clone(),
+                s.db.store.part(&item.payload, "png").map_err(message)?,
+            )
+        };
+        let pixels = tauri::async_runtime::spawn_blocking(move || {
+            media::picture(&media::decode(&png, false)?.rotate90())
+        })
+        .await
+        .map_err(|_| "图像处理已中断".to_owned())?
+        .map_err(message)?;
+        Some((original, pixels))
+    } else {
+        None
+    };
+    let mut s = runtime.session();
+    let result = if let Some((original, (rotated, data))) = rotation {
         let mut item = s.db.get(&action.id).map_err(message)?.clone();
-        s.db.require_editable(&item.board).map_err(message)?;
-        if item.kind != Kind::Image {
-            return Err("请选择图像".into());
+        if item.kind != Kind::Image || item.digest != original {
+            return Err("图像已经改变，请重试".into());
         }
-        let png = s.db.store.part(&item.payload, "png").map_err(message)?;
-        let image = media::decode(&png, false).map_err(message)?.rotate90();
-        let (rotated, data) = media::picture(&image).map_err(message)?;
+        item.ocr.clear();
         item.width = rotated.width;
         item.height = rotated.height;
         item.digest = rotated.digest;
@@ -139,6 +157,9 @@ pub async fn change(
         let mut p = Patch::default();
         p.put(item, Some(data));
         s.db.commit(p, true).map_err(message)?;
+        if s.db.config.prefs.ocr {
+            let _ = runtime.lookup.try_send(action.id.clone());
+        }
         ChangeResult {
             focus: action.id,
             ..Default::default()
@@ -296,9 +317,16 @@ pub async fn verify(
     if s.auth_epoch != epoch {
         return Err("验证已失效，请重试".into());
     }
+    if s.db.config.board(&board).is_none() {
+        return Err("未找到收藏板".into());
+    }
+    let was_unlocked = s.db.unlocked;
     s.db.unlocked = true;
     if let Some(value) = locked {
-        s.db.set_board_lock(&board, value).map_err(message)?;
+        if let Err(e) = s.db.set_board_lock(&board, value) {
+            s.db.unlocked = was_unlocked;
+            return Err(message(e));
+        }
         s.prune_stack();
     }
     drop(s);

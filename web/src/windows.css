@@ -488,23 +488,6 @@ body .drop-shadow-2xl:has(.os-dialog) {
   line-height: 1.55;
   font: 12px/1.55 var(--font-mono);
 }
-.connection {
-  padding-bottom: 13px;
-}
-.connection small {
-  color: var(--secondary);
-  font-size: 12px;
-  margin-top: 4px;
-}
-.path {
-  font: 12px/1.55 var(--font-mono);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.device-name {
-  width: min(171px, 39%);
-}
-
 .entry-bubble {
   background: var(--menu);
   border-radius: 20px;
@@ -659,9 +642,13 @@ body .drop-shadow-2xl:has(.os-dialog) {
 }
 .entry-bubble:has(.color-studio) {
   width: min(344px, calc(100vw - 32px));
+  overflow-x: clip;
 }
 .color-studio {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow: clip;
   max-width: none;
   width: 100%;
   gap: 12px;

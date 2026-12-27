@@ -36,10 +36,10 @@ import { Button, Field, Colors, Modal, IconButton, ConfirmButton, BoardMark } fr
 import { app, report, run, useModel } from "./controller";
 import { bridge } from "./bridge";
 import { cue } from "./audio";
-import { countText, colorCode, ink, names, defaultBoardColor, clamp } from "./domain";
+import { countText, colorCode, ink, names, defaultBoardColor, clamp, shortcutCode } from "./domain";
 import { cleanRich } from "./content";
 import { BodyText, Picture } from "./Clips";
-import { Settings, VaultDialog } from "./Settings";
+import { Settings, BackupDialog } from "./Settings";
 import { WebPage } from "./WebPage";
 import type { Dialog, Entry } from "./types";
 
@@ -161,6 +161,7 @@ function Bubble({ id, children, mode }: { id: string; children: ReactNode; mode:
   const [pos, place] = useState(spot);
   useLayoutEffect(() => {
     const recalc = () => place(spot());
+    recalc();
     const rail = document.getElementById("rail");
     rail?.addEventListener("scroll", recalc);
     window.addEventListener("resize", recalc);
@@ -195,8 +196,33 @@ function Bubble({ id, children, mode }: { id: string; children: ReactNode; mode:
     </Popover>
   );
 }
+// The popover measures itself while hidden, including under reduced motion.
+// Focus only when the actual field can receive keys, without stealing focus
+// from a control the user already chose in the meantime.
+function focusWhenVisible(field: HTMLElement) {
+  const active = document.activeElement;
+  let frame = 0;
+  const until = performance.now() + 1000;
+  const focus = () => {
+    if (!field.isConnected || document.activeElement === field || performance.now() > until) return;
+    if (document.activeElement !== active && document.activeElement !== document.body) return;
+    if (
+      getComputedStyle(field).visibility === "visible" &&
+      field.offsetWidth &&
+      !field.closest("[inert]")
+    ) {
+      field.focus({ preventScroll: true });
+      return;
+    }
+    frame = requestAnimationFrame(focus);
+  };
+  frame = requestAnimationFrame(focus);
+  return () => cancelAnimationFrame(frame);
+}
 function Rename({ item }: { item: Entry }) {
   const t = app.t;
+  const name = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => focusWhenVisible(name.current!), []);
   const [title, setTitle] = useState(item.title);
   const save = async () => {
     await app.mutate({ op: "rename", id: item.id, title });
@@ -205,9 +231,9 @@ function Rename({ item }: { item: Entry }) {
   return (
     <div className="name-entry">
       <Field
+        ref={name}
         value={title}
         aria-label={t("标题", "Title")}
-        autoFocus
         placeholder={names(t)[item.kind]}
         maxLength={120}
         onChange={setTitle}
@@ -235,11 +261,11 @@ function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) 
     const editor = box.current!;
     if (item?.html) editor.innerHTML = cleanRich(item.html);
     else editor.textContent = item?.text || initial;
-    const focus = window.setTimeout(() => editor.focus({ preventScroll: true }), 30);
+    const cancelFocus = focusWhenVisible(editor);
     const onSelection = () => sync((n) => n + 1);
     document.addEventListener("selectionchange", onSelection);
     return () => {
-      clearTimeout(focus);
+      cancelFocus();
       document.removeEventListener("selectionchange", onSelection);
     };
   }, [item, initial]);
@@ -303,7 +329,7 @@ function TextEditor({ item, initial = "" }: { item?: Entry; initial?: string }) 
         }}
         onDrop={(e) => e.preventDefault()}
         onKeyDown={(e) => {
-          if (e.ctrlKey && ["KeyS", "Enter"].includes(e.code)) {
+          if (!e.nativeEvent.isComposing && e.ctrlKey && ["KeyS", "Enter"].includes(shortcutCode(e))) {
             e.preventDefault();
             run(save());
           }
@@ -613,14 +639,12 @@ function EntryDialog({ mode, id }: { mode: "quick" | "edit" | "rename"; id: stri
       live = false;
     };
   }, [id, version]);
+  // A placeholder would resize the native host twice. Wait for the actual surface.
+  if (id && !item) return null;
   return (
-    <Bubble mode={mode} id={id}>
-      {!id ? (
+    <Bubble mode={mode} id={item?.id ?? id}>
+      {!item ? (
         <TextEditor />
-      ) : !item ? (
-        <div className="loading">
-          <Loader size={24} />
-        </div>
       ) : mode === "rename" ? (
         <Rename item={item} />
       ) : mode === "edit" && item.kind === "color" ? (
@@ -628,7 +652,11 @@ function EntryDialog({ mode, id }: { mode: "quick" | "edit" | "rename"; id: stri
       ) : mode === "edit" && !["image", "file"].includes(item.kind) ? (
         <TextEditor item={item} />
       ) : (
-        <QuickLook item={item} onChanged={() => bump((n) => n + 1)} />
+        // Keep the host in place until the next detail arrives. The previous
+        // item must no longer accept input or expose a live web surface.
+        <div className="contents" inert={item.id !== id}>
+          <QuickLook key={item.id} item={item} onChanged={() => bump((n) => n + 1)} />
+        </div>
       )}
     </Bubble>
   );
@@ -646,8 +674,14 @@ export function Dialogs() {
     case "board":
       return <BoardDialog id={dialog.id} ids={dialog.ids} />;
     case "transfer":
-      return <VaultDialog board={dialog.board} operation={dialog.operation} />;
+      return <BackupDialog operation={dialog.operation} />;
     default:
-      return <EntryDialog mode={dialog.kind} key={dialog.id + dialog.kind} id={dialog.id} />;
+      return (
+        <EntryDialog
+          mode={dialog.kind}
+          key={dialog.kind === "quick" ? "quick" : dialog.id + dialog.kind}
+          id={dialog.id}
+        />
+      );
   }
 }

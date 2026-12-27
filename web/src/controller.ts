@@ -9,7 +9,7 @@ import type {
   Change,
   Dialog,
   Entry,
-  FileAction,
+  BackupAction,
   Prefs,
   Query,
   SettingsTab,
@@ -486,12 +486,16 @@ class ClipboardController {
     this.changingPrefs = task.catch(() => {});
     return task;
   }
-  async sync(action: FileAction) {
-    const count = await bridge.sync(action);
+  async backup(action: BackupAction) {
+    const count = await bridge.backup(action);
     if (count !== null) {
       await this.refresh();
       cue("success");
-      toast.success(this.t("操作已完成", "Completed"));
+      toast.success(
+        action.op === "backup"
+          ? this.t("已备份 " + count + " 条记录", "Backed up " + count + " items")
+          : this.t("已恢复 " + count + " 条记录", "Restored " + count + " items"),
+      );
     }
     return count;
   }

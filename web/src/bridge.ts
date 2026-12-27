@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   Change,
   Entry,
-  FileAction,
+  BackupAction,
   Page,
   Prefs,
   Query,
@@ -60,7 +60,7 @@ export const bridge = {
   save: (id: string) => invoke<boolean>("save_item", { id }),
   open: (id: string) => invoke<void>("open_item", { id }),
   drag: (ids: string[]) => invoke<boolean>("drag_files", { ids }),
-  sync: (action: FileAction) => invoke<number | null>("sync_action", { action }),
+  backup: (action: BackupAction) => invoke<number | null>("backup_action", { action }),
   stack: () => invoke<Stack>("stack_snapshot"),
   stackImage: (bytes: ArrayBuffer) => invoke<void>("stack_image", bytes),
   editStack: (action: StackChange) => invoke<void>("stack_action", { action }),

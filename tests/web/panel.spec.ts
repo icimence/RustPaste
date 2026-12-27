@@ -123,8 +123,9 @@ test("Settings, audio, privacy and shortcuts", async ({ page }) => {
   expect(await counts()).toBe(before);
   await page.getByRole("button", { name: "快捷键", exact: true }).click();
   await expect(page.getByText("唤起 RustPaste")).toBeVisible();
-  await page.getByRole("button", { name: "同步与备份", exact: true }).click();
-  await expect(page.getByText("个人同步")).toBeVisible();
+  await page.getByRole("button", { name: "本地备份", exact: true }).click();
+  await expect(page.getByText("加密备份")).toBeVisible();
+  await expect(page.getByText(/个人同步|OneDrive|共享收藏板/)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".settings-window")).toHaveCount(0);
   expect(errors).toEqual([]);

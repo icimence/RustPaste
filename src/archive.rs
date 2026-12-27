@@ -1,14 +1,13 @@
-//! Portable RustPaste backups and per-device sync files. Files are written to a
+//! Portable RustPaste backups. Files are written to a
 //! sibling temporary path, flushed and replaced as one unit. Each attachment
 //! has its own authentication tag and is bound to this snapshot and version.
 use crate::{
     history::Library,
-    model::{new_id, Board, Connection, Item, Payload, Source, MAX_FORMAT},
+    model::{new_id, Board, Item, Payload, Source, MAX_FORMAT},
     storage::{random, Key},
 };
 use anyhow::{anyhow, ensure, Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine};
-use ring::{digest, pbkdf2};
+use ring::pbkdf2;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -24,12 +23,10 @@ use zeroize::Zeroizing;
 const MAGIC: &[u8; 8] = b"RPASTE02";
 const MAX_INDEX: usize = 128 * 1024 * 1024;
 const MAX_IMPORT: u64 = 512 * 1024 * 1024;
-pub const INVITE: &str = "Connect.rpsync";
 
 pub struct Secret {
     pub salt: [u8; 16],
     pub key: Key,
-    raw: Zeroizing<[u8; 32]>,
 }
 impl Secret {
     pub fn derive(password: &str, salt: [u8; 16]) -> Result<Self> {
@@ -48,67 +45,36 @@ impl Secret {
         Ok(Self {
             salt,
             key: Key::new(&raw[..])?,
-            raw,
         })
     }
     pub fn fresh(password: &str) -> Result<Self> {
         Self::derive(password, random()?)
     }
-    pub fn encode(&self) -> String {
-        let mut data = Zeroizing::new(self.salt.to_vec());
-        data.extend_from_slice(&self.raw[..]);
-        STANDARD.encode(&*data)
-    }
-    pub fn from_config(text: &str) -> Result<Self> {
-        let data = Zeroizing::new(STANDARD.decode(text)?);
-        ensure!(data.len() == 48, "同步密钥无效");
-        let salt = data[..16].try_into()?;
-        let raw: Zeroizing<[u8; 32]> = Zeroizing::new(data[16..].try_into()?);
-        Ok(Self {
-            salt,
-            key: Key::new(&raw[..])?,
-            raw,
-        })
-    }
-}
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Invite {
-    pub channel: String,
-    pub owner: String,
-    pub board: String,
-    pub writable: bool,
-    pub name: String,
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Index {
     pub boards: Vec<Board>,
     pub apps: BTreeMap<String, Source>,
     pub entries: BTreeMap<String, Arc<Item>>,
-    pub removed: BTreeMap<String, i64>,
+    // Kept empty for compatibility with older .rpbackup readers.
+    #[serde(default)]
+    removed: BTreeMap<String, i64>,
 }
 impl Index {
-    pub fn collect(db: &Library, channel: Option<&Connection>) -> Self {
+    pub fn collect(db: &Library) -> Self {
         let mut snapshot = Self::default();
-        for board in &db.config.boards {
-            if board.locked || channel.is_some_and(|c| !c.includes(board)) {
-                continue;
-            }
-            let mut b = board.clone();
-            if channel.is_none() {
-                b.shared = false;
-            }
-            snapshot.boards.push(b);
-        }
+        snapshot.boards.extend(
+            db.config
+                .boards
+                .iter()
+                .filter(|board| !board.locked)
+                .cloned(),
+        );
         for (id, item) in &db.items {
-            if db.config.locked(&item.board)
-                || channel.is_some_and(|c| !c.contains(item, &db.config))
-            {
+            if db.config.locked(&item.board) {
                 continue;
             }
             let mut value = item.clone();
-            if channel.is_some_and(|c| !c.board.is_empty()) && item.history {
-                Arc::make_mut(&mut value).history = false;
-            }
             // Exports carry file references only. Never grant a receiving PC
             // automatic permission to read whatever happens to be at this path.
             if item.kind == crate::model::Kind::File {
@@ -127,23 +93,7 @@ impl Index {
             }
             snapshot.entries.insert(id.clone(), value);
         }
-        if let Some(c) = channel {
-            snapshot.removed = c
-                .removed
-                .iter()
-                .filter(|(id, _)| {
-                    !snapshot.entries.contains_key(*id)
-                        && !snapshot.boards.iter().any(|b| b.id == **id)
-                })
-                .map(|(id, t)| (id.clone(), *t))
-                .collect();
-        }
         snapshot
-    }
-    pub fn fingerprint(&self) -> Result<String> {
-        let json = serde_json::to_vec(self)?;
-        ensure!(json.len() <= MAX_INDEX, "同步元数据过大");
-        Ok(STANDARD.encode(digest::digest(&digest::SHA256, &json).as_ref()))
     }
     fn versions(&self) -> BTreeSet<String> {
         self.entries
@@ -249,26 +199,6 @@ fn atomic(
         .context("文件被其他程序占用，暂时无法写入")?;
     Ok(())
 }
-pub fn write_invite(path: &Path, secret: &Secret, invite: &Invite) -> Result<()> {
-    atomic(path, secret, |w| {
-        write_blob(w, &secret.key.seal("invite", &serde_json::to_vec(invite)?)?)
-    })
-}
-pub fn read_invite(path: &Path, secret: &Secret) -> Result<Invite> {
-    let mut reader = BufReader::new(File::open(path)?);
-    ensure!(header(&mut reader)? == secret.salt, "同步文件夹已变化");
-    let raw = secret
-        .key
-        .open("invite", read_blob(&mut reader, 64 * 1024)?)?;
-    let invite: Invite = serde_json::from_slice(&raw)?;
-    ensure!(
-        valid_id(&invite.channel)
-            && valid_id(&invite.owner)
-            && (invite.board.is_empty() || valid_id(&invite.board)),
-        "邀请文件无效"
-    );
-    Ok(invite)
-}
 pub fn from_password(path: &Path, password: &str) -> Result<Secret> {
     let mut input = File::open(path)?;
     Secret::derive(password, header(&mut input)?)
@@ -328,7 +258,7 @@ impl Archive {
         let mut reader = BufReader::new(file);
         ensure!(
             header(&mut reader)? == secret.salt,
-            "同步文件使用了其他密钥"
+            "备份文件使用了其他密钥"
         );
         let raw = secret.key.open(label, read_blob(&mut reader, MAX_INDEX)?)?;
         let OwnedManifest { version, index } = serde_json::from_slice(&raw)?;
@@ -344,7 +274,7 @@ impl Archive {
         }
         ensure!(
             reader.stream_position()? == file_size,
-            "快照长度不匹配，可能尚未完成同步"
+            "备份文件不完整或已损坏"
         );
         Ok(Self {
             index,

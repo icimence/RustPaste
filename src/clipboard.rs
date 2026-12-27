@@ -388,7 +388,7 @@ impl Output {
             ensure!(id != 0, "无法注册剪贴板格式");
             blocks.push((id, Block::create(&data)?));
         }
-        let _open = Open::acquire(panel as HWND).ok_or_else(|| anyhow!("剪贴板正忙，请重试"))?;
+        let open = Open::acquire(panel as HWND).ok_or_else(|| anyhow!("剪贴板正忙，请重试"))?;
         if !allowed() {
             return Ok(None);
         }
@@ -402,7 +402,15 @@ impl Output {
                 block.0 = ptr::null_mut();
             }
         }
-        Ok(Some(sequence()))
+        // Windows can synthesize new formats on CloseClipboard and increment
+        // the sequence again. Snapshot only after release, and fail closed if
+        // another writer won the race before we sampled the new sequence.
+        drop(open);
+        let committed = sequence();
+        if unsafe { GetClipboardOwner() } as isize != panel || sequence() != committed {
+            return Ok(None);
+        }
+        Ok(Some(committed))
     }
 }
 #[cfg(test)]

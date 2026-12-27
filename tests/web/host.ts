@@ -1,17 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import type {
-  Snapshot,
-  Entry,
-  Board,
-  Query,
-  Stack,
-  FileAction,
-  Change,
-  Prefs,
-  StackChange,
-} from "../../web/src/types";
+import type { Snapshot, Entry, Board, Query, Stack, Change, Prefs, StackChange } from "../../web/src/types";
 
 type Mode = "fresh" | "empty" | "library" | "stress" | "stack";
 type Options = { mode?: Mode; lang?: "zh" | "en"; dark?: boolean; motion?: boolean };
@@ -72,7 +62,6 @@ export async function load(
         title,
         color,
         locked: false,
-        shared: false,
       });
       const boards = isEmpty
         ? []
@@ -98,13 +87,13 @@ export async function load(
         },
         unlocked: false,
         acrylic: true,
-        connections: [],
+        roundedGlass: true,
         undo: false,
         target: "Notepad",
         listener: true,
         shortcut: true,
         stackShortcut: true,
-        version: "1.0.2",
+        version: "1.0.3",
         error: "",
       };
       let rows: Entry[] = [];
@@ -168,9 +157,10 @@ export async function load(
         hotkey: true,
       };
       const callbacks = new Map<number, Function>();
-      const listeners = new Map<string, number>();
-      const emit = (event: string, payload: unknown = null) =>
-        callbacks.get(listeners.get(event)!)?.({ event, payload });
+      const listeners = new Map<string, Set<number>>();
+      const emit = (event: string, payload: unknown = null) => {
+        for (const id of listeners.get(event) ?? []) callbacks.get(id)?.({ event, payload });
+      };
       let call = 0;
       const log: { name: string; args: any }[] = [];
       globals.testHost = { emit, log, stack, rows, data, sounds: 0, playback: 0, frames: [] };
@@ -185,9 +175,10 @@ export async function load(
         return source.call(this);
       };
       let undo: Entry[][] = [];
+      const stackUndo: Stack[] = [];
       globals.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
         unregisterListener: (event: string, eventId: number) => {
-          if (listeners.get(event) === eventId) listeners.delete(event);
+          listeners.get(event)?.delete(eventId);
           callbacks.delete(eventId);
         },
       };
@@ -200,7 +191,8 @@ export async function load(
         invoke: async (name: string, args: any = {}) => {
           if (name === "plugin:event|unlisten") return;
           if (name === "plugin:event|listen") {
-            listeners.set(args.event, args.handler);
+            if (!listeners.has(args.event)) listeners.set(args.event, new Set());
+            listeners.get(args.event)!.add(args.handler);
             return args.handler;
           }
           if (name === "frame") {
@@ -211,6 +203,7 @@ export async function load(
           log.push({ name, args });
           if (name === "present") return true;
           if (name === "scroll_web_page") return;
+          if (name === "backup_action") return 3;
           if (name === "update_status")
             return { phase: "idle", version: "", checkedAt: 0, progress: 0, portable: false };
           if (name === "update_action") return;
@@ -244,6 +237,14 @@ export async function load(
             return structuredClone({ ids: items.map((r) => r.id), items: items.slice(0, 24) });
           }
           if (name === "cards") return structuredClone(args.ids.map(row));
+          if (name === "recognize") return row(args.id).ocr;
+          if (name === "save_item") return true;
+          if (name === "lock_all") {
+            data.unlocked = false;
+            emit("action", "locked");
+            return;
+          }
+          if (name === "verify") return false;
           if (name === "detail") return structuredClone(row(args.id));
           if (name === "read_link")
             return { title: "Article title", host: "example.org", paragraphs: ["Read this safely."] };
@@ -292,11 +293,28 @@ export async function load(
           if (name === "stack_snapshot") return structuredClone(stack);
           if (name === "stack_action") {
             const a: StackChange = args.action;
+            if (["remove", "paste", "order", "reverse", "add"].includes(a.op))
+              stackUndo.push(structuredClone(stack));
+            if (a.op === "undo" && stackUndo.length) {
+              const prior = stackUndo.pop()!;
+              stack.items = prior.items;
+              stack.reverse = prior.reverse;
+            }
+            if (a.op === "plain") stack.plain = !stack.plain;
+            if (a.op === "add" && a.text) {
+              const entry = { ...add(a.text), key: "s" + counter };
+              if (stack.reverse) stack.items.push(entry);
+              else stack.items.unshift(entry);
+            }
             if (a.op === "remove" || a.op === "paste")
               stack.items = stack.items.filter((r) => r.key !== a.key);
-            if (a.op === "reverse") stack.items.reverse();
-            if (a.op === "close") stack.active = false;
+            if (a.op === "reverse") {
+              stack.items.reverse();
+              stack.reverse = !stack.reverse;
+            }
+            if (a.op === "close" || a.op === "all" || !stack.items.length) stack.active = false;
             if (a.op === "order") stack.items.sort((x, y) => a.ids!.indexOf(x.key) - a.ids!.indexOf(y.key));
+            stack.undo = stackUndo.length > 0;
             emit("stack-changed");
             return;
           }
@@ -330,6 +348,8 @@ export async function load(
                   else i.history = false;
                 }
               if (a.op === "pin") for (const id of a.ids) row(id).board = a.board;
+              if (a.op === "reorderBoards")
+                boards.sort((x, y) => a.ids.indexOf(x.id) - a.ids.indexOf(y.id));
               if (a.op === "rename") row(a.id).title = a.title;
               if (a.op === "rotate") {
                 const r = row(a.id);

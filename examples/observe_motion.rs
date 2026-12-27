@@ -47,6 +47,8 @@ fn main() -> anyhow::Result<()> {
     let path = dir.path().join("motion.sqlite3");
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows[0].title = "RustPaste · Motion".into();
+    context.config_mut().app.windows[0].data_directory = Some(dir.path().join("web"));
+    context.config_mut().identifier = "dev.rustpaste.tests".into();
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,

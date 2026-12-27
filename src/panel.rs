@@ -105,14 +105,37 @@ impl Work {
             .monitor_from_point(x, y)?
             .or(window.primary_monitor()?)
             .ok_or_else(|| anyhow::anyhow!("无法定位显示器工作区"))?;
+        Ok(Self::from_monitor(&monitor))
+    }
+    fn from_monitor(monitor: &tauri::Monitor) -> Self {
         let area = monitor.work_area();
-        Ok(Self {
+        Self {
             left: area.position.x,
             top: area.position.y,
             width: area.size.width as i32,
             height: area.size.height as i32,
             scale: monitor.scale_factor(),
-        })
+        }
+    }
+    fn stack(self, origin: PhysicalPosition<i32>, rows: usize) -> Bounds {
+        // The user can drag the stack close to an edge before adding items.
+        // Keep its absolute position if possible and grow upwards as needed.
+        let axis = |start: i32, extent: i32, at: i32, desired: f64| {
+            let inset = (12.0 * self.scale).round() as i32;
+            let margin = inset.min((extent - 1).max(0) / 2);
+            let length = ((desired * self.scale).round() as i32).min(extent - 2 * margin);
+            let first = at.clamp(start + margin, start + extent - margin - length);
+            (first, first + length)
+        };
+        let (left, right) = axis(self.left, self.width, origin.x, 282.);
+        let height = (64. + rows.min(7) as f64 * 73.).max(142.);
+        let (top, bottom) = axis(self.top, self.height, origin.y, height);
+        Bounds {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
     fn deck(self, size: u32) -> Rect {
         let w = self.width as f64 / self.scale;
@@ -171,6 +194,13 @@ impl Work {
             .map(|(b, _)| *b)
             .reduce(Bounds::join)
             .ok_or_else(|| anyhow::anyhow!("面板位于工作区外"))?;
+        // The dock itself already covers menus painted wholly inside it.
+        // Do not invalidate the native region when an inner highlight moves.
+        let shapes = if let Some(&outer) = shapes.iter().find(|(r, _)| *r == bounds) {
+            vec![outer]
+        } else {
+            shapes
+        };
         Ok(Crop { bounds, shapes })
     }
 }
@@ -179,11 +209,72 @@ pub struct Layout {
     work: Option<Work>,
     crop: Option<Crop>,
     glass: bool,
+    backdrop: Option<crate::glass::Backdrop>,
+    stack_backdrop: Option<crate::glass::Backdrop>,
     serial: u32,
     pending: bool,
     offset: i32,
 }
 impl Layout {
+    pub fn attach_stack(&mut self, window: &WebviewWindow) {
+        self.stack_backdrop = self
+            .backdrop
+            .as_ref()
+            .and_then(|main| crate::glass::Backdrop::attach(window, Some(main)).ok());
+        if self.stack_backdrop.is_none() {
+            platform::glass(window);
+        }
+    }
+    pub fn fit_stack(&mut self, window: &WebviewWindow, rows: usize) -> Result<()> {
+        let monitor = window
+            .current_monitor()?
+            .or(window.primary_monitor()?)
+            .ok_or_else(|| anyhow::anyhow!("无法定位粘贴栈工作区"))?;
+        let work = Work::from_monitor(&monitor);
+        ensure!(
+            work.width > 0 && work.height > 0 && work.scale > 0.,
+            "无效的粘贴栈工作区"
+        );
+        let b = work.stack(window.outer_position()?, rows);
+        let hwnd = window.hwnd()?.0;
+        let ok = unsafe {
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                b.left,
+                b.top,
+                b.width(),
+                b.height(),
+                SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        // Composition can become unavailable during a graphics driver reset.
+        // A cosmetic failure must never prevent access to the active queue.
+        if self.stack_backdrop.as_ref().is_some_and(|layer| {
+            layer
+                .place(b.local(b), (28. * work.scale).round() as i32)
+                .and_then(|_| layer.opacity(1.))
+                .is_err()
+        }) {
+            self.stack_backdrop = None;
+            platform::glass(window);
+        }
+        platform::apply_region(
+            hwnd as isize,
+            work.scale,
+            &[Rect {
+                x: 0.,
+                y: 0.,
+                width: b.width() as f64 / work.scale,
+                height: b.height() as f64 / work.scale,
+                radius: 28.,
+            }],
+        )
+    }
+
     /// A visible HWND is needed for reliable WebView2 frame callbacks. Keep
     /// its region empty and its material off until the first committed frame.
     pub fn prepare(
@@ -194,7 +285,9 @@ impl Layout {
     ) -> Result<u32> {
         crate::glass::opacity(window, 0)?;
         platform::empty_region(window.hwnd()?.0 as isize)?;
-        if self.glass {
+        if let Some(layer) = &self.backdrop {
+            let _ = layer.opacity(0.);
+        } else if self.glass {
             crate::glass::set(window, false);
             self.glass = false;
         }
@@ -248,7 +341,9 @@ impl Layout {
         crate::glass::opacity(window, (fraction * 255.).round() as u8)?;
         // A composition effect may be visible even when the client is still
         // at zero alpha. Attach it only after the first content-bearing frame.
-        if fraction >= 0.35 && crop.single() && !self.glass {
+        if let Some(layer) = &self.backdrop {
+            let _ = layer.opacity(fraction);
+        } else if fraction >= 0.35 && crop.single() && !self.glass {
             self.glass = platform::glass(window);
         }
         self.offset = offset;
@@ -262,7 +357,15 @@ impl Layout {
         size: u32,
     ) -> Result<bool> {
         if self.work.is_none() {
+            // With Tauri's child-webview runtime the layout viewport has a
+            // single owner. Disable proportional resizing before the first
+            // host resize; otherwise a popup recursively moves its own anchor.
+            let view: &Webview = window.as_ref();
+            view.set_auto_resize(false)?;
+            platform::desktop_input(window)?;
             crate::glass::borderless(window)?;
+            self.backdrop = crate::glass::Backdrop::attach(window, None).ok();
+            self.glass = self.backdrop.is_some();
         }
         let work = Work::monitor(window, target)?;
         ensure!(
@@ -292,9 +395,8 @@ impl Layout {
             if (v.width * work.scale - work.width as f64).abs() > work.scale + 1.
                 || (v.height * work.scale - work.height as f64).abs() > work.scale + 1.
             {
-                if let Some(crop) = self.crop.as_ref() {
-                    work.viewport(window, crop.bounds)?;
-                }
+                // A stale measurement must never resize its source. The next
+                // monitor-sized frame arrives through the normal resize event.
                 return Ok(false);
             }
         }
@@ -307,7 +409,7 @@ impl Layout {
         let single = crop.single() && !self.pending;
         // DWM backdrop materials can cover the entire outer rectangle even
         // with SetWindowRgn. Turn the material off BEFORE enlarging for portals.
-        if self.glass && !single {
+        if self.backdrop.is_none() && self.glass && !single {
             crate::glass::set(window, false);
             self.glass = false;
         }
@@ -329,6 +431,15 @@ impl Layout {
                 return Err(std::io::Error::last_os_error().into());
             }
         }
+        if let (Some(layer), Some((r, radius))) = (
+            &self.backdrop,
+            crop.shapes.iter().max_by_key(|(r, _)| r.width()),
+        ) {
+            if layer.place(r.local(bounds), *radius).is_err() {
+                self.backdrop = None;
+                self.glass = false;
+            }
+        }
         if single && !self.glass {
             self.glass = platform::glass(window);
         }
@@ -338,12 +449,24 @@ impl Layout {
             crop.region(hwnd as isize)?;
         }
         if moved {
-            // WM_SIZE first resizes Wry's child to the parent. Set the fixed
-            // viewport after the synchronous Win32 resize, on the UI thread.
+            // The viewport retains the monitor's size and moves oppositely
+            // to the host, so the dock stays fixed in screen coordinates.
             work.viewport(window, bounds)?;
         }
         self.crop = Some(crop);
         Ok(true)
+    }
+    #[cfg(feature = "ui-verification")]
+    pub fn brush_geometry(&self, stack: bool) -> Option<[f32; 6]> {
+        let layer = if stack {
+            &self.stack_backdrop
+        } else {
+            &self.backdrop
+        };
+        layer.as_ref()?.geometry().ok()
+    }
+    pub fn has_backdrop(&self) -> bool {
+        self.backdrop.is_some()
     }
     pub fn guest(&self, surface: &Rect) -> Option<Bounds> {
         let rect = self.work?.pixels(surface)?;
@@ -358,6 +481,30 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn growing_stack_respects_taskbar_and_negative_monitor_origins() {
+        for (width, height, scale) in [
+            (3840, 2088, 1.5),
+            (1280, 680, 1.25),
+            (900, 600, 1.),
+            (1920, 1080, 2.),
+            (400, 300, 1.),
+        ] {
+            let work = Work {
+                left: -width,
+                top: -height,
+                width,
+                height,
+                scale,
+            };
+            for rows in [0, 1, 2, 7, 8, 100] {
+                let b = work.stack(PhysicalPosition::new(-250, -128), rows);
+                assert!(b.left > -width && b.top > -height && b.right < 0 && b.bottom < 0);
+                assert!(b.width() > 0 && b.height() > 0);
+                assert_eq!(work.stack(PhysicalPosition::new(b.left, b.top), rows), b);
+            }
+        }
+    }
     #[test]
     fn hotkey_starts_with_a_bounded_dock_at_each_monitor_scale() -> Result<()> {
         for (width, height, scale) in [

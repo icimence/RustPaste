@@ -4,7 +4,7 @@ import {
   Settings2,
   ShieldCheck,
   Keyboard,
-  Cloud,
+  HardDrive,
   Info,
   Volume2,
   Clipboard,
@@ -20,7 +20,6 @@ import {
   Minus,
   FolderOpen,
   RefreshCcw,
-  Monitor,
   ChevronRight,
   LockKeyhole,
   type LucideIcon,
@@ -51,7 +50,7 @@ import {
   ConfirmButton,
   AppIcon,
 } from "./Kit";
-import type { Prefs, Translate, SettingsTab, Connection, Modifier, Board, VaultOp } from "./types";
+import type { Prefs, Translate, SettingsTab, Modifier, BackupOp } from "./types";
 
 const durations = (t: Translate) =>
   [
@@ -642,141 +641,51 @@ function Shortcuts() {
   );
 }
 
-function ConnectionRow({ channel }: { channel: Connection }) {
-  const { id, board, owner, writable, path, lastSync } = channel;
+function Backup() {
   const t = app.t;
-  const label = board ? app.boardById(board)?.title : t("个人同步", "Personal sync");
-  const role = board
-    ? owner
-      ? t("所有者", "Owner")
-      : writable
-        ? t("可编辑", "Can edit")
-        : t("只读", "Read only")
-    : t("个人历史和普通收藏板", "Private history and regular pinboards");
-  function disconnect() {
-    app.show({
-      kind: "prompt",
-      label: t("断开同步？", "Disconnect sync?"),
-      body: t(
-        "本机副本与文件夹里的文件都会保留。要阻止他人访问，请另行调整文件夹权限。",
-        "Local copies and sync files will remain. To revoke access, change folder permissions with the storage provider.",
-      ),
-      accept: t("断开", "Disconnect"),
-      run: async () => {
-        await app.sync({ op: "disconnect", id });
-        app.settings("sync");
-      },
-    });
-  }
-  return (
-    <Group className="connection">
-      <Row title={label} description={role}>
-        <ConfirmButton action={() => app.sync({ op: "sync", id })}>
-          <RefreshCcw size={14} />
-          {t("同步", "Sync")}
-        </ConfirmButton>
-        <Button onClick={disconnect}>{t("断开", "Disconnect")}</Button>
-      </Row>
-      <div className="path">{path}\Connect.rpsync</div>
-      <small>
-        {t("上次同步  ", "Last sync  ")}
-        {new Date(lastSync).toLocaleString()}
-      </small>
-    </Group>
-  );
-}
-function Sync() {
-  const { data } = useModel();
-  const t = app.t;
-  const [name, setName] = useState(app.prefs.device);
-  const connected = data!.connections.some((c) => !c.board);
-  const action = (operation: VaultOp, label: string) => (
-    <Button onClick={() => app.show({ kind: "transfer", operation })}>{label}</Button>
-  );
   return (
     <>
       <Group>
         <Row
-          title={t("设备名称", "Device name")}
-          icon={Monitor}
-          description={t("用于标记此后复制的内容。", "Applies to future copies.")}
-        >
-          <Field
-            value={name}
-            onChange={setName}
-            maxLength={60}
-            aria-label={t("设备名称", "Device name")}
-            className="device-name"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-            onBlur={() => {
-              if (name.trim()) run(app.configure({ device: name.trim() }));
-              else setName(app.prefs.device);
-            }}
-          />
-        </Row>
-      </Group>
-      <p className="small-print">
-        {t(
-          "选择 OneDrive 等已同步的个人文件夹，在另一台电脑上用 RustPaste 打开同一份 Connect.rpsync。每分钟检查一次更改。",
-          "Choose a folder synced by OneDrive or another provider. Open its Connect.rpsync in RustPaste on the other PC. Changes are checked once a minute.",
-        )}
-      </p>
-      {data!.connections.map((c) => (
-        <ConnectionRow key={c.id} channel={c} />
-      ))}
-      <Group>
-        {!connected && (
-          <>
-            <Row
-              title={t("个人同步", "Personal sync")}
-              description={t("不包含锁定板和共享板。", "Excludes locked and shared pinboards.")}
-            >
-              {action("create", t("新建…", "Create…"))}
-            </Row>
-            <Row title={t("连接个人资料库", "Connect library")}>
-              {action("join", t("连接…", "Connect…"))}
-            </Row>
-          </>
-        )}
-        <Row
-          title={t("加入共享收藏板", "Join a shared pinboard")}
-          description={t("右键点击收藏板可以共享。", "Right-click a pinboard to share it.")}
-        >
-          {action("joinShared", t("加入…", "Join…"))}
-        </Row>
-      </Group>
-      <Group>
-        <Row
           title={t("加密备份", "Encrypted backup")}
+          icon={ArrowDownToLine}
           description={t(
-            "导出历史和未锁定的收藏板。文件仅保存路径。",
-            "Includes history and unlocked boards. Files are kept as paths.",
+            "导出历史记录、图片和未锁定的收藏板。",
+            "Save history, images and unlocked pinboards.",
           )}
         >
-          {action("backup", t("导出…", "Export…"))}
+          <Button onClick={() => app.show({ kind: "transfer", operation: "backup" })}>
+            {t("导出…", "Export…")}
+          </Button>
         </Row>
         <Row
           title={t("恢复备份", "Restore backup")}
-          description={t("只导入本地缺失的记录。", "Only missing items are imported.")}
+          icon={FolderOpen}
+          description={t(
+            "从 .rpbackup 文件导入缺失的记录，不覆盖本机内容。",
+            "Import missing records from a .rpbackup file without replacing local data.",
+          )}
         >
-          {action("restore", t("导入…", "Import…"))}
+          <Button onClick={() => app.show({ kind: "transfer", operation: "restore" })}>
+            {t("导入…", "Import…")}
+          </Button>
         </Row>
       </Group>
+      <p className="small-print">
+        <ShieldCheck size={16} />
+        {t(
+          "备份保存在你选择的位置。文件类记录只保存路径，不包含文件本身。请单独保管密码。",
+          "You choose where to save your backup. File records contain paths only. Keep your password in a safe place.",
+        )}
+      </p>
     </>
   );
 }
-export function VaultDialog({ operation: op, board }: { operation: VaultOp; board?: Board }) {
+export function BackupDialog({ operation: op }: { operation: BackupOp }) {
   const t = app.t;
   const title = {
     backup: t("导出加密备份", "Export encrypted backup"),
     restore: t("恢复备份", "Restore backup"),
-    join: t("连接个人同步", "Connect library"),
-    joinShared: t("加入共享收藏板", "Join a shared pinboard"),
-    create: board
-      ? t("共享“" + board.title + "”", "Share “" + board.title + "”")
-      : t("开启个人同步", "Enable personal sync"),
   }[op];
   const info = {
     backup: t(
@@ -787,29 +696,11 @@ export function VaultDialog({ operation: op, board }: { operation: VaultOp; boar
       "从 RustPaste 备份文件恢复记录，不会替换已有内容。",
       "Restore a RustPaste backup. Items already on this PC are not replaced.",
     ),
-    join: t(
-      "选择其他电脑的 Connect.rpsync。两边的历史和普通收藏板会合并，后续编辑与删除也会同步。",
-      "Choose Connect.rpsync from your other PC. Your histories and regular pinboards will merge. Changes and deletions will sync.",
-    ),
-    joinShared: t(
-      "在信任的共享文件夹中选择 Connect.rpsync。对可编辑收藏板的修改和删除也会同步。",
-      "Choose Connect.rpsync from a trusted shared folder. Edits and deletions will sync for writable boards.",
-    ),
-    create: board
-      ? t(
-          "在所选目录中新建加密文件夹，只包含此板。请在存储服务上配置访问权限，并单独向成员提供密码。",
-          "Create an encrypted subfolder containing only this board. Set permissions through your storage provider and share the password separately.",
-        )
-      : t(
-          "请选择个人目录。能访问同步目录且知道密码的人可以读取和修改你的历史与普通收藏板。",
-          "Choose a private folder. Anyone with access to it and the password can read and change your history and regular pinboards.",
-        ),
   }[op];
   const [secret, setSecret] = useState(""),
     [confirm, setConfirm] = useState("");
-  const [edit, setEdit] = useState("read");
   const [error, setError] = useState("");
-  const creating = op === "create" || op === "backup";
+  const creating = op === "backup";
   const submit = async () => {
     if (Array.from(secret).length < 10) {
       setError(t("密码请至少输入 10 个字符", "Use 10 or more characters."));
@@ -823,8 +714,8 @@ export function VaultDialog({ operation: op, board }: { operation: VaultOp; boar
     const password = secret;
     setSecret("");
     setConfirm("");
-    const result = await app.sync({ op, board: board?.id, password, editable: edit === "edit" });
-    if (result !== null) app.settings("sync");
+    const result = await app.backup({ op, password });
+    if (result !== null) app.settings("backup");
   };
   return (
     <Modal title={title} className="form-dialog">
@@ -853,24 +744,11 @@ export function VaultDialog({ operation: op, board }: { operation: VaultOp; boar
           onChange={setConfirm}
         />
       )}
-      {board && (
-        <Row title={t("其他成员", "Other members")}>
-          <Choice
-            label={t("其他成员权限", "Access")}
-            value={edit}
-            values={[
-              ["read", t("只读", "Read only")],
-              ["edit", t("可编辑", "Can edit")],
-            ]}
-            onChange={setEdit}
-          />
-        </Row>
-      )}
       {error && <p className="error">{error}</p>}
       <div className="form-actions">
-        <Button onClick={() => app.settings("sync")}>{t("取消", "Cancel")}</Button>
+        <Button onClick={() => app.settings("backup")}>{t("取消", "Cancel")}</Button>
         <ConfirmButton action={submit}>
-          {op === "create" ? t("选择文件夹…", "Choose folder…") : t("选择文件…", "Choose file…")}
+          {creating ? t("选择保存位置…", "Save as…") : t("选择文件…", "Choose file…")}
         </ConfirmButton>
       </div>
     </Modal>
@@ -914,8 +792,8 @@ function UpdatePanel() {
       (mode === "manual" ? "" : t("稍后自动重试。", " Retrying later.")),
     rejected: t("更新验证未通过，已保留当前版本。", "Update verification failed. Current version kept."),
     installBlocked: t(
-      "请先完成粘贴或同步，关闭粘贴栈后再试。",
-      "Finish pasting or syncing and close the stack first.",
+      "请先完成粘贴或备份操作，关闭粘贴栈后再试。",
+      "Finish pasting or backing up and close the stack first.",
     ),
     installFailed: t("暂时无法安装，请稍后重试。", "Could not install. Try again later."),
     installing: t("完成后会重新启动。", "Restarting after installation."),
@@ -987,7 +865,7 @@ export function Settings({ tab }: { tab: SettingsTab }) {
     ["privacy", ShieldCheck, t("隐私", "Privacy"), Privacy],
     ["keys", Keyboard, t("快捷键", "Shortcuts"), Shortcuts],
     ["audio", Volume2, t("声音", "Sounds"), Audio],
-    ["sync", Cloud, t("同步与备份", "Sync & Backup"), Sync],
+    ["backup", HardDrive, t("本地备份", "Local Backup"), Backup],
     ["about", Info, t("关于", "About"), About],
   ];
   const [, , label, Page] = panes.find((p) => p[0] === tab)!;

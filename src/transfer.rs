@@ -319,4 +319,47 @@ mod tests {
         };
         assert_eq!(selection.text(), "first\r\n第二条\r\nthird");
     }
+    #[test]
+    fn exported_content_and_temporary_image_lifetime() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let value = "多行 🦀\r\ntext";
+        let text = Item::new(Kind::Text, value.into());
+        let destination = dir.path().join("text.txt");
+        export(&text, vec![], destination.clone())?;
+        assert_eq!(std::fs::read_to_string(destination)?, value);
+        let (mut image, payload) = media::picture(&image::DynamicImage::new_rgb8(17, 9))?;
+        image.ocr = "image text".into();
+        let paths = Transfers::default();
+        let selection = |private| Selection {
+            rows: vec![(image.clone(), payload.clone())],
+            private,
+        };
+        assert!(selection(true).paths(&paths).is_err());
+        assert!(paths.0.lock().unwrap().is_none());
+        let files = selection(false).paths(&paths)?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(std::fs::read(&files[0])?, payload.png);
+        assert_eq!(selection(true).text(), "image text");
+        let png = dir.path().join("image.png");
+        export(&image, payload.png.clone(), png.clone())?;
+        paths.clear();
+        assert!(!Path::new(&files[0]).exists());
+        assert_eq!(std::fs::read(png)?, payload.png);
+        Ok(())
+    }
+    #[test]
+    fn file_references_from_a_backup_are_plain_text_only() -> Result<()> {
+        let paths = Transfers::default();
+        let item = Item::new(Kind::File, r"C:\example\report.pdf".into());
+        let selection = Selection {
+            rows: vec![(item.clone(), Payload::default())],
+            private: false,
+        };
+        assert!(!item.local_file);
+        assert!(selection.paths(&paths).is_err());
+        assert!(open(&item, 0).is_err());
+        assert_eq!(selection.text(), item.text);
+        selection.output(false, false, &paths)?;
+        Ok(())
+    }
 }

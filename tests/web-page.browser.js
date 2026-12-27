@@ -89,6 +89,18 @@
       "desktop outside the two surfaces stays clear",
     );
     verify(last.material !== 3, "DWM acrylic removed from the combined rectangle");
+    if (first.brush) {
+      const [x, y, w, h, r, a] = last.brush;
+      verify(
+        x === 0 &&
+          Math.abs(last.top + y / last.scale - first.top) < 1.5 &&
+          Math.abs(w / last.scale - first.width) < 1.5 &&
+          Math.abs(h / last.scale - first.height) < 1.5 &&
+          r > 0 &&
+          a === 1,
+        "glass stays on the dock behind web preview",
+      );
+    }
     verify(
       last.website.visible && !last.website.webMessages && !last.website.hostObjects,
       "no web-to-app bridge",

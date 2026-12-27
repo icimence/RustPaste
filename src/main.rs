@@ -1,15 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use rustpaste::{
-    commands,
     runtime::{self, Runtime},
     windows::Instance,
 };
-use std::sync::atomic::Ordering;
 use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, RunEvent, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent,
 };
 
 fn tray_action(app: &AppHandle, id: &str) {
@@ -44,42 +42,7 @@ fn run() -> anyhow::Result<()> {
     };
     let background = std::env::args_os().any(|arg| arg == "--background");
     let mut instance = Some(_instance);
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![
-            commands::snapshot,
-            commands::browse,
-            commands::cards,
-            commands::detail,
-            commands::file_view,
-            commands::read_link,
-            rustpaste::web_preview::scroll_web_page,
-            commands::picture,
-            commands::change,
-            commands::choose,
-            commands::hide,
-            commands::quit,
-            commands::startup_error,
-            commands::ready,
-            commands::frame,
-            commands::present,
-            commands::preferences,
-            commands::pause,
-            commands::recognize,
-            commands::verify,
-            commands::lock_all,
-            commands::open_item,
-            commands::save_item,
-            commands::drag_files,
-            commands::pick_app,
-            commands::stack_snapshot,
-            commands::stack_action,
-            commands::stack_image,
-            rustpaste::updates::update_status,
-            rustpaste::updates::update_action,
-            commands::move_stack,
-            rustpaste::sync::sync_action
-        ])
+    let app = rustpaste::desktop::builder()
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             app.manage(rustpaste::updates::Updates::new(root.join("updates")));
@@ -119,26 +82,6 @@ fn run() -> anyhow::Result<()> {
                 })
                 .build(app)?;
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            let Some(runtime) = window.try_state::<Runtime>() else {
-                return;
-            };
-            if window.label() == "main" {
-                match event {
-                    WindowEvent::Focused(false) if runtime.held.load(Ordering::Acquire) == 0 => {
-                        let _ = runtime::hide_panel(window.app_handle());
-                    }
-                    WindowEvent::CloseRequested { api, .. } => {
-                        api.prevent_close();
-                        let _ = runtime::hide_panel(window.app_handle());
-                    }
-                    _ => {}
-                }
-            } else if window.label() == "stack" && matches!(event, WindowEvent::Destroyed) {
-                let _ = runtime.listener.stack_keys(false);
-                runtime.session().stack = Default::default();
-            }
         })
         .build(tauri::generate_context!())?;
     app.run(move |handle, event| {

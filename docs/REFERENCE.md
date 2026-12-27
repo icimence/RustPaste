@@ -23,7 +23,7 @@
 | [锁定收藏板](https://pasteapp.io/help/locked-pinboards) | 锁定项不进入历史和搜索，锁定板不共享。加入时可复制或移动，重新认证后可访问。离开 3 分钟、睡眠或锁屏后重新锁定。 |
 | [粘贴栈](https://pasteapp.io/help/using-paste-stack) | 从选择创建或连续收集，逐条弹出、一键全部、倒序、拖排、撤销、移除和指定粘贴。用尽时自动关闭。 |
 | [保留期限](https://pasteapp.io/help/control-history-retention) 和 [忽略应用](https://pasteapp.io/help/exclude-apps) | 1 天、1 周、1 个月、1 年和永久。默认 30 天，固定不受影响。临时暂停、忽略敏感或临时内容、按来源排除，设置变化仅针对以后的复制。 |
-| [共享](https://pasteapp.io/help/shared-pinboards) 与 [数据迁移](https://pasteapp.io/help/where-paste-stores-your-data) | 个人多设备同步、指定板共享与备份迁移。Paste 使用 Apple 的 iCloud，Windows 实现需要明确兼容边界。 |
+| [共享](https://pasteapp.io/help/shared-pinboards) 与 [数据迁移](https://pasteapp.io/help/where-paste-stores-your-data) | Windows 版保留本地加密备份和增量导入。1.0.3 起移除多设备同步与收藏板共享。 |
 
 ## 平台适配
 

@@ -150,7 +150,6 @@ pub struct Board {
     pub title: String,
     pub color: String,
     pub locked: bool,
-    pub shared: bool,
     pub modified: i64,
 }
 impl Board {
@@ -172,7 +171,6 @@ impl Board {
             self.color.starts_with('#') && is_color(&self.color),
             "收藏板颜色无效"
         );
-        ensure!(!self.locked || !self.shared, "共享板无法上锁");
         Ok(())
     }
 }
@@ -184,38 +182,6 @@ pub struct Config {
     pub prefs: Prefs,
     pub apps: BTreeMap<String, Source>,
     pub boards: Vec<Board>,
-    pub device_id: String,
-    pub connections: Vec<Connection>,
-}
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Connection {
-    pub id: String,
-    pub path: String,
-    pub board: String,
-    pub owner: bool,
-    pub writable: bool,
-    pub secret: String,
-    pub last_sync: i64,
-    pub published: String,
-    pub removed: BTreeMap<String, i64>,
-}
-impl Connection {
-    pub fn includes(&self, b: &Board) -> bool {
-        !b.locked
-            && if self.board.is_empty() {
-                !b.shared
-            } else {
-                b.id == self.board
-            }
-    }
-    pub fn contains(&self, item: &Item, cfg: &Config) -> bool {
-        if item.board.is_empty() {
-            self.board.is_empty() && item.history
-        } else {
-            cfg.board(&item.board).is_some_and(|b| self.includes(b))
-        }
-    }
 }
 impl Config {
     pub fn active(&self) -> bool {
@@ -228,11 +194,10 @@ impl Config {
         self.board(id).is_some_and(|b| b.locked)
     }
     pub fn initialize(&mut self) {
-        self.device_id = new_id();
         self.started = true;
         self.paused_until = 0;
         if self.prefs.device == "Windows" {
-            self.prefs.device = format!("Windows · {}", &self.device_id[..4]);
+            self.prefs.device = format!("Windows · {}", &new_id()[..4]);
         }
         self.apps.insert(
             "rustpaste".into(),

@@ -25,9 +25,12 @@ function boxOf(node: HTMLElement): Rect | undefined {
   if (!node.offsetWidth || node.closest('[inert],[aria-hidden="true"]')) return;
   const style = getComputedStyle(node);
   if (style.visibility === "hidden") return;
-  // Don't resize the top-level window for every frame of the dock's entrance.
+  // Animation transforms are paint-only. Native bounds follow the resting
+  // layout of the dock and fixed menus, not each frame of a spring.
+  const anchored =
+    style.position === "fixed" && node.matches("[data-menu-panel],.choice-menu") && !node.offsetParent;
   const box =
-    node.id === "deck"
+    node.id === "deck" || anchored
       ? {
           left: node.offsetLeft,
           top: node.offsetTop,

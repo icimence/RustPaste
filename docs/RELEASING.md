@@ -34,7 +34,7 @@ cargo run --locked --offline --example verify_release -- dist
 cargo run --locked --offline --example verify_feed -- dist
 ```
 
-可在末尾追加旧版号，例如 `cargo run --locked --offline --example verify_feed -- dist 1.0.0`。这样使用旧版本号和实际更新判断规则，核对两类客户端能否收到新的正式版。测试不执行下载文件。
+不带版本号时，先验证当前客户端不会收到重复更新，再下载当前发行文件核对签名和字节。可在末尾追加旧版号，例如 `cargo run --locked --offline --example verify_feed -- dist 1.0.2`。这样会使用旧版本号和实际更新判断规则，核对两类客户端能否收到新的正式版。测试不执行下载文件。
 
 这里的 `--offline` 仅约束 Cargo 下载依赖。校验程序仍需访问 GitHub。初次公开发布后若 CDN 尚未刷新，稍后重新检查即可。
 

@@ -79,6 +79,11 @@ test("Quick Look advances, restores focus, and can edit live colors", async ({ p
   await page.keyboard.press("Control+e");
   await expect(page.locator(".color-studio")).toBeVisible();
   await settle(page);
+  for (const css of [".edit-bubble", ".color-studio"]) {
+    expect(await page.locator(css).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
+      1,
+    );
+  }
   await snapshot(page, "color");
   await page.getByRole("textbox", { name: "十六进制色值" }).fill("4488cc");
   await page.getByRole("button", { name: "保存", exact: true }).click();

@@ -60,7 +60,7 @@ pub fn bands(panel: &WebviewWindow) -> anyhow::Result<()> {
     let monitor = panel.current_monitor()?.unwrap();
     let work = monitor.work_area();
     let width = work.size.width as i32;
-    let height = (360. * monitor.scale_factor()) as i32;
+    let height = ((660. * monitor.scale_factor()) as i32).min(work.size.height as i32);
     unsafe {
         let class = WNDCLASSW {
             lpfnWndProc: Some(paint),

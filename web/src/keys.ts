@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import { app, run } from "./controller";
 import { bridge } from "./bridge";
-import { combo, pressed } from "./domain";
+import { combo, pressed, shortcutCode } from "./domain";
 import { contextAt } from "./Menus";
 
 function handle(e: KeyboardEvent): boolean {
-  const { key, code, shiftKey: shift, ctrlKey: ctrl, altKey: alt } = e;
+  const { key, shiftKey: shift, ctrlKey: ctrl, altKey: alt } = e;
+  const code = shortcutCode(e);
   const { visible, data, dialog, sel, ids, query } = app.get();
   if (!data || data.needsSetup || !visible || e.defaultPrevented || e.isComposing || e.keyCode === 229)
     return false;
@@ -23,6 +24,9 @@ function handle(e: KeyboardEvent): boolean {
     else run(app.hide());
     return true;
   }
+  // OCR replaces the contents of Quick Look with a text editor. Caret keys,
+  // Enter and selection shortcuts must stay with that field.
+  if (node.closest("[contenteditable=true],textarea,input:not(#search-text)")) return false;
   if (ctrl && code === "KeyF") {
     if (dialog) return false;
     if (!query.search) app.search("");
@@ -34,6 +38,7 @@ function handle(e: KeyboardEvent): boolean {
     return true;
   }
   if (typing) return false;
+  if (e.repeat && (code === "Space" || key === " ")) return true;
   if (["Control", "Alt", "Shift"].includes(key)) {
     app.numberKeys(pressed(e, data.prefs.quick));
     return key === "Alt";
@@ -80,7 +85,6 @@ function handle(e: KeyboardEvent): boolean {
     if (r) contextAt({ clientX: r.left + 30, clientY: r.top + 15, preventDefault: () => {} }, "item", id);
     return true;
   }
-  if (node.closest("[contenteditable=true],textarea,input:not(#search-text)")) return false;
   if (code === "Space" || key === " ") {
     if (dialog) app.close();
     else if (ids[sel.index]) app.show({ kind: "quick", id: ids[sel.index] });
@@ -156,6 +160,27 @@ function handle(e: KeyboardEvent): boolean {
 }
 export function useKeyboard() {
   useEffect(() => {
+    let composing = false;
+    const start = () => {
+      composing = true;
+    };
+    const end = () => {
+      composing = false;
+    };
+    // The native controller has consumed this chord. Use the same routing as
+    // the DOM path, including modal, field and shortcut-recording guards.
+    const unlisten = bridge.listen<Pick<KeyboardEventInit, "code" | "ctrlKey" | "altKey" | "shiftKey">>(
+      "panel-shortcut",
+      ({ payload }) => {
+        if (composing || !app.get().visible || !document.hasFocus()) return;
+        const target = document.activeElement ?? document.body;
+        const key =
+          payload.code === "Comma" ? "," : payload.code?.replace(/^(Key|Digit)/, "").toLowerCase();
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { ...payload, key, bubbles: true, cancelable: true }),
+        );
+      },
+    );
     const down = (e: KeyboardEvent) => {
       if (handle(e)) {
         e.preventDefault();
@@ -165,11 +190,22 @@ export function useKeyboard() {
     const up = (e: KeyboardEvent) => {
       if (!pressed(e, app.prefs.quick)) app.numberKeys(false);
     };
-    const release = () => app.numberKeys(false);
+    const release = () => {
+      end();
+      app.numberKeys(false);
+    };
+    window.addEventListener("compositionstart", start, true);
+    window.addEventListener("compositionend", end, true);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", release);
     return () => {
+      void unlisten.then(
+        (off) => off(),
+        () => {},
+      );
+      window.removeEventListener("compositionstart", start, true);
+      window.removeEventListener("compositionend", end, true);
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", release);

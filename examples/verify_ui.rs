@@ -24,6 +24,12 @@ fn restart(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+// Query availability without requesting a PIN, biometric or user interaction.
+#[tauri::command]
+async fn hello_check() -> Result<bool, String> {
+    rustpaste::platform::hello_available().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn ocr_check(png: Vec<u8>) -> String {
     match rustpaste::platform::ocr(&png) {
@@ -34,8 +40,16 @@ async fn ocr_check(png: Vec<u8>) -> String {
 }
 #[tauri::command]
 fn ready(window: WebviewWindow) -> Result<(), String> {
-    let script = if std::env::args().any(|s| s == "--first-run") {
+    let script = if std::env::args().any(|s| s == "--stack-cycle") {
+        include_str!("../tests/stack-cycle.browser.js")
+    } else if std::env::args().any(|s| s == "--focus-cycle") {
+        include_str!("../tests/focus-cycle.browser.js")
+    } else if std::env::args().any(|s| s == "--first-run") {
         include_str!("../tests/first-run.browser.js")
+    } else if std::env::args().any(|s| s == "--preview-stability") {
+        include_str!("../tests/preview-stability.browser.js")
+    } else if std::env::args().any(|s| s == "--surfaces") {
+        include_str!("../tests/surfaces.browser.js")
     } else if std::env::args().any(|s| s == "--web-page") {
         include_str!("../tests/web-page.browser.js")
     } else {
@@ -70,14 +84,22 @@ fn finish(app: AppHandle, ok: bool, report: String) {
 fn main() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("fixture.sqlite3");
+    let mut context = tauri::generate_context!();
+    context.config_mut().app.windows[0].data_directory = Some(dir.path().join("web"));
+    context.config_mut().identifier = "dev.rustpaste.tests".into();
     let app = tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if std::env::args().any(|s| s == "--focus-cycle") {
+                rustpaste::desktop::on_window_event(window, event)
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             commands::browse,
             commands::cards,
             commands::detail,
             commands::picture,
-            commands::frame,
+            inspect::frame,
             commands::present,
             commands::change,
             commands::startup_error,
@@ -85,9 +107,17 @@ fn main() -> anyhow::Result<()> {
             rustpaste::updates::update_status,
             rustpaste::web_preview::scroll_web_page,
             inspect::native_layout,
+            inspect::report_probe,
             inspect::test_cycle,
+            inspect::test_toggle,
+            inspect::test_stack,
+            commands::stack_snapshot,
+            commands::hide,
+            commands::pause,
+            commands::lock_all,
             inspect::test_capture,
             ocr_check,
+            hello_check,
             restart,
             ready,
             finish
@@ -99,7 +129,18 @@ fn main() -> anyhow::Result<()> {
                 std::env::args().any(|s| s == "--first-run"),
             )?;
             app.manage(Fixture(path));
+            println!(
+                "Rounded native brush: {}",
+                app.state::<Runtime>().frames.lock().unwrap().has_backdrop()
+            );
+            inspect::watch(&app.get_webview_window("main").unwrap())?;
+            if std::env::args().any(|s| s == "--stack-cycle") {
+                inspect::prepare_stack(app.handle())?;
+            }
             let web_page = std::env::args().any(|s| s == "--web-page");
+            if std::env::args().any(|s| s == "--surfaces") {
+                app.state::<Runtime>().session().db.config.paused_until = 0;
+            }
             if web_page {
                 use rustpaste::model::{Capture, Item, Kind};
                 let rt = app.state::<Runtime>();
@@ -121,13 +162,13 @@ fn main() -> anyhow::Result<()> {
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(if web_page { 85 } else { 25 }));
+                std::thread::sleep(Duration::from_secs(90));
                 eprintln!("WebView2 test exceeded its time limit");
                 handle.exit(1);
             });
             Ok(())
         })
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     let code = app.run_return(|_, _| {});
     anyhow::ensure!(
         code == 0 && PASS.load(Ordering::Acquire),

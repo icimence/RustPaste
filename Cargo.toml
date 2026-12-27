@@ -1,6 +1,6 @@
 [package]
 name = "rustpaste"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -25,7 +25,9 @@ semver = "1"
 self-replace = "1.5"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
-tauri = { version = "2", features = ["tray-icon"] }
+# Wry's normal content webview follows every native WM_SIZE. Child-webview
+# support lets the dock and its clipped host keep independent sizes.
+tauri = { version = "~2.11.5", features = ["tray-icon", "unstable"] }
 tauri-plugin-updater = { version = "2.11", default-features = false, features = ["rustls-tls", "system-proxy"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
@@ -33,11 +35,13 @@ webview2-com = "0.38"
 zeroize = "1"
 windows_api = { package = "windows", version = "0.61", features = [
     "Foundation", "Data_Pdf", "Graphics_Imaging", "Media_Ocr", "Security_Credentials_UI",
+    "System", "UI_Composition_Desktop", "Win32_System_WinRT_Composition",
     "Storage_Streams", "Win32_System_WinRT", "Win32_System_Com",
     "Win32_System_Ole", "Win32_System_Com_StructuredStorage",
     "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_Graphics_Gdi",
 ] }
 windows-future = "0.2"
+windows-numerics = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -74,6 +78,14 @@ required-features = ["ui-verification"]
 
 [[example]]
 name = "observe_motion"
+required-features = ["ui-verification"]
+
+[[example]]
+name = "verify_desktop"
+required-features = ["ui-verification"]
+
+[[example]]
+name = "paste_target"
 required-features = ["ui-verification"]
 
 [profile.dev]

@@ -22,7 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+};
 
 pub struct Session {
     pub db: Library,
@@ -54,9 +56,14 @@ pub struct Runtime {
     pub busy: AtomicBool,
     pub frames: Mutex<crate::panel::Layout>,
     pub lookup: mpsc::SyncSender<String>,
-    pub syncing: AtomicBool,
+    pub backing_up: AtomicBool,
 }
 impl Runtime {
+    // The actual keyboard focus belongs to the WebView2 child. The top-level
+    // foreground window stays the same while focus moves between its children.
+    pub fn panel_active(&self) -> bool {
+        unsafe { GetForegroundWindow() as isize == self.panel }
+    }
     pub fn session(&self) -> MutexGuard<'_, Session> {
         self.inner.lock().unwrap_or_else(|err| err.into_inner())
     }
@@ -106,7 +113,7 @@ impl Runtime {
             busy: AtomicBool::new(false),
             frames: Mutex::new(frames),
             lookup,
-            syncing: AtomicBool::new(false),
+            backing_up: AtomicBool::new(false),
         });
         let (wake, signals) = mpsc::sync_channel::<()>(1);
         let (send, clips) = mpsc::sync_channel::<(clipboard::Incoming, u32)>(3);
@@ -217,10 +224,15 @@ pub fn show_panel(app: &AppHandle, target: Option<Target>) -> Result<()> {
             panel.show()?;
             panel.set_focus()?;
             runtime.frames.lock().unwrap().before_paint(&panel)?;
+            // The size-independent WebView no longer inherits WM_SETFOCUS.
+            let view: &tauri::Webview = panel.as_ref();
+            view.set_focus()?;
             panel.emit_to("main", "opened", ticket)?;
             Ok(())
         };
         if let Err(error) = reveal() {
+            // A failed reveal must not leave an invisible foreground window.
+            let _ = hide_panel(&handle);
             remember(&handle, &error.to_string());
         }
     })?;
@@ -452,7 +464,7 @@ pub fn recent_devices(s: &Session) -> Vec<String> {
     devices.into_iter().collect()
 }
 
-fn stack_window(app: &AppHandle) -> Result<WebviewWindow> {
+pub fn stack_window(app: &AppHandle) -> Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window("stack") {
         return Ok(window);
     }
@@ -472,7 +484,13 @@ fn stack_window(app: &AppHandle) -> Result<WebviewWindow> {
             .disable_drag_drop_handler()
             .visible(false)
             .build()?;
-    platform::glass(&window);
+    crate::glass::borderless(&window)?;
+    platform::desktop_input(&window)?;
+    app.state::<Runtime>()
+        .frames
+        .lock()
+        .unwrap()
+        .attach_stack(&window);
     let point = window.cursor_position()?;
     if let Some(monitor) = window.monitor_from_point(point.x, point.y)? {
         let work = monitor.work_area();
@@ -486,53 +504,43 @@ fn stack_window(app: &AppHandle) -> Result<WebviewWindow> {
 }
 pub fn sync_stack(app: &AppHandle) -> Result<()> {
     let runtime = app.state::<Runtime>();
-    let (active, enable, screen, rows) = {
+    let enable = {
         let s = runtime.session();
-        (
-            s.stack.active(),
-            s.closed_at.is_some() && !s.stack.is_empty() && s.db.config.prefs.direct,
-            s.db.config.prefs.screen,
-            s.stack.len(),
-        )
+        s.closed_at.is_some() && s.stack.active() && !s.stack.is_empty() && s.db.config.prefs.direct
     };
     let registered = runtime.listener.stack_keys(enable)?;
     runtime.session().stack.hotkey = registered && enable;
-    if !active {
-        if let Some(window) = app.get_webview_window("stack") {
-            window.hide()?;
-            app.emit_to("stack", "stack-changed", ())?;
-        }
-        return Ok(());
-    }
     // Creating a WebView is a main-thread operation on Windows. This function
     // may also be called by the clipboard worker as items arrive.
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let result = (|| -> Result<()> {
+            // Check the current queue on the UI thread. A queued resize can
+            // arrive after the final Ctrl+V, and must never reopen an empty pane.
+            let (active, screen, rows) = {
+                let rt = handle.state::<Runtime>();
+                let s = rt.session();
+                (s.stack.active(), s.db.config.prefs.screen, s.stack.len())
+            };
+            if !active {
+                if let Some(window) = handle.get_webview_window("stack") {
+                    // We show with SW_SHOWNOACTIVATE. Tao's cached visible
+                    // flag stays false, so window.hide() can be a no-op.
+                    unsafe {
+                        ShowWindow(window.hwnd()?.0, SW_HIDE);
+                    }
+                    handle.emit_to("stack", "stack-changed", ())?;
+                }
+                return Ok(());
+            }
             let window = stack_window(&handle)?;
             platform::privacy(&window, screen)?;
-            let scale = window.scale_factor()?;
-            let max_height = window.current_monitor()?.map_or(540., |m| {
-                m.work_area().size.height as f64 / m.scale_factor() - 24.
-            });
-            let height = (if rows == 0 {
-                142.
-            } else {
-                60. + rows.min(7) as f64 * 73.
-            })
-            .min(max_height);
-            window.set_size(tauri::LogicalSize::new(282., height))?;
-            platform::apply_region(
-                window.hwnd()?.0 as isize,
-                scale,
-                &[platform::Rect {
-                    x: 0.,
-                    y: 0.,
-                    width: 282.,
-                    height,
-                    radius: 28.,
-                }],
-            )?;
+            handle
+                .state::<Runtime>()
+                .frames
+                .lock()
+                .unwrap()
+                .fit_stack(&window, rows)?;
             if !window.is_visible()? {
                 unsafe {
                     ShowWindow(window.hwnd()?.0, SW_SHOWNOACTIVATE);
@@ -654,8 +662,8 @@ fn start_stack(app: &AppHandle, target: Option<Target>) -> Result<()> {
     Ok(())
 }
 pub fn toggle(app: &AppHandle, target: Option<Target>) -> Result<()> {
-    let panel = main_panel(app)?;
-    if panel.is_focused()? && panel.is_visible()? {
+    let runtime = app.state::<Runtime>();
+    if runtime.panel_active() && runtime.session().closed_at.is_none() {
         hide_panel(app)
     } else {
         show_panel(app, target)
@@ -711,7 +719,6 @@ fn dispatch(app: AppHandle, events: Receiver<Event>, wake: mpsc::SyncSender<()>)
                 if stack {
                     let _ = sync_stack(&app);
                 }
-                crate::sync::in_background(&app);
                 let _ = app.emit_to("main", "changed", ());
             }
         }
@@ -732,7 +739,7 @@ impl Runtime {
                 .push(crate::model::Board::new("QA", "#0088ff"));
             for n in (0..46).rev() {
                 let mut item = crate::model::Item::new(Kind::Text, format!("用例 {n} 🦀"));
-                item.time -= n * 1000;
+                item.time -= (n + 1) * 1000;
                 item.app = "tests".into();
                 db.record(crate::model::Capture {
                     item,
@@ -795,7 +802,7 @@ impl Runtime {
             busy: AtomicBool::new(false),
             frames: Mutex::default(),
             lookup: mpsc::sync_channel(1).0,
-            syncing: AtomicBool::new(false),
+            backing_up: AtomicBool::new(false),
         }
     }
 }

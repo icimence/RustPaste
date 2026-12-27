@@ -7,6 +7,7 @@ pub mod fileview;
 pub mod media;
 pub mod source;
 
+mod accelerators;
 pub mod windows;
 
 mod glass;
@@ -22,8 +23,9 @@ pub mod stack;
 pub mod runtime;
 
 pub mod commands;
+pub mod desktop;
 
 pub mod archive;
-pub mod sync;
+pub mod backup;
 pub mod updates;
 pub mod web_preview;

@@ -1,6 +1,8 @@
 //! Windows composition for the bounded, transparent panel. This is deliberately
 //! independent of DWMWA_SYSTEMBACKDROP_TYPE: the automatic transient material
 //! has an opaque fallback across the whole bounding box on some Windows builds.
+mod backdrop;
+pub(crate) use backdrop::Backdrop;
 use std::sync::OnceLock;
 use tauri::WebviewWindow;
 use windows_sys::{

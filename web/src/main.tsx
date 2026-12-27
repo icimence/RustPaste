@@ -36,12 +36,13 @@ function Desktop() {
       root.lang = prefs.lang === "en" ? "en" : "zh-CN";
       root.classList.toggle("dark", prefs.theme === "dark" || (prefs.theme === "system" && auto.matches));
       root.classList.toggle("acrylic", data!.acrylic);
+      root.classList.toggle("rounded-glass", data!.roundedGlass);
       root.classList.toggle("stack-view", isStack);
     };
     sync();
     auto.addEventListener("change", sync);
     return () => auto.removeEventListener("change", sync);
-  }, [data!.acrylic, prefs.lang, prefs.theme]);
+  }, [data!.acrylic, data!.roundedGlass, prefs.lang, prefs.theme]);
   useEffect(() => retainAudioContext(), []);
   return (
     <MotionConfig reducedMotion="user">

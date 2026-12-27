@@ -500,7 +500,7 @@ async fn install(app: &AppHandle, service: &Updates, ticket: u64) -> Result<(), 
         }
         let runtime = handle.state::<Runtime>();
         let _paste = runtime.exclusive().map_err(|_| Phase::InstallBlocked)?;
-        let _sync = crate::sync::start(&runtime).map_err(|_| Phase::InstallBlocked)?;
+        let _backup = crate::backup::start(&runtime).map_err(|_| Phase::InstallBlocked)?;
         if !runtime.session().stack.is_empty() {
             return Err(Phase::InstallBlocked);
         }

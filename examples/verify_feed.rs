@@ -12,6 +12,14 @@ async fn inspect(app: &AppHandle, channel: Package, dist: &Path) -> Result<()> {
     let current = app.package_info().version.to_string();
     let client = feed(app, channel);
     let client = if current == expected {
+        ensure!(
+            feed(app, channel).build()?.check().await?.is_none(),
+            "A current client would be offered another installation"
+        );
+        println!(
+            "Current {current} client skipped a duplicate update for {}",
+            channel.filename()
+        );
         client.version_comparator(|local, remote| local == remote.version)
     } else {
         // When testing the upgrade path use the unmodified shipping rules.

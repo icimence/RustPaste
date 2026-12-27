@@ -249,4 +249,37 @@ mod tests {
         s.consume(&s.transfer(None, false).unwrap().0);
         assert_eq!(ids(&s), vec!["x", "y"]);
     }
+    #[test]
+    fn reorder_preserves_new_copies_and_plain_mode() -> Result<()> {
+        let mut s = Stack::default();
+        s.add(vec!["x".into(), "y".into()]);
+        let mut keys = s.transfer(None, true)?.0;
+        keys.reverse();
+        s.edit(StackAction {
+            op: "plain".into(),
+            ..Default::default()
+        })?;
+        s.edit(StackAction {
+            op: "order".into(),
+            ids: keys.clone(),
+            ..Default::default()
+        })?;
+        assert_eq!(ids(&s), vec!["y", "x"]);
+        s.add(vec!["z".into()]);
+        assert!(s
+            .edit(StackAction {
+                op: "order".into(),
+                ids: keys,
+                ..Default::default()
+            })
+            .is_err());
+        assert_eq!(ids(&s), vec!["z", "y", "x"]);
+        assert!(s.plain());
+        s.edit(StackAction {
+            op: "close".into(),
+            ..Default::default()
+        })?;
+        assert!(!s.active() && s.is_empty() && !s.plain());
+        Ok(())
+    }
 }

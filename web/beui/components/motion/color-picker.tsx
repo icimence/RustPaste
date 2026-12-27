@@ -381,13 +381,15 @@ function Thumb({
   );
   const lifted = dragging && !reduce;
   return (
-    <motion.div className="pointer-events-none absolute inset-0" style={{ x, y }}>
+    // Keep only a point at the spring's position. Translating a full-sized
+    // rail expands the scrollable bounds of its containing editor.
+    <motion.div className="pointer-events-none absolute size-0" style={{ left: x, top: y ?? "50%" }}>
       <div
         {...props}
         ref={thumbRef}
         className={cn(
           "absolute left-0 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full outline-none",
-          y ? "top-0" : "top-1/2",
+          "top-0",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
           className,
         )}
